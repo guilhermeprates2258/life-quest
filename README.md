@@ -110,8 +110,8 @@ Setup instructions will be added with the first application commit.
 
 | Name | Role |
 |---|---|
-| Guilherme Prates | Team lead |
-| *To be announced* | |
+| Guilherme Prates | Team lead and developer — full-stack implementation, AI integration, game layer |
+| Christian Andre Martinez | Reviewer and evaluator — reviews features, mechanics and design against the project goals |
 
 **Weekly meeting:** Wednesdays, 9 PM Brasília time (UTC−3) · 5 PM MST · 7 PM EST
 

@@ -4,6 +4,7 @@ CSE 499 Senior Project · Brigham Young University–Idaho
 
 **Project Name:** Life Quest
 **Project Proposed by:** Guilherme Prates
+**Team Members:** Guilherme Prates (team lead), Christian Andre Martinez
 **Synchronous meeting time:** Wednesdays, 9 PM Brasília (UTC−3) · 5 PM MST · 7 PM EST
 *An AI-guided life-planning app where a pixel-art character only moves forward when your real life does.*
 
@@ -46,13 +47,12 @@ The semester goal is to turn that prototype into a real, deployed, multi-user pr
 - **Auth.js** for authentication and **Vitest** for unit tests of the deterministic engines.
 - **GitHub** (repository, pull requests, project board) and deployment on **Vercel** with a managed Postgres (Neon or Supabase).
 
-**Why Join This Team**
+**Learning Goals**
 - Ship real AI in production: structured output, schema validation, anti-hallucination rules and prompt design.
 - Design a database with real constraints: range types, exclusion constraints and an immutable XP ledger.
 - Build a game-like interface from scratch with Canvas pixel art.
 - Leave with a portfolio project that has a clear point of view — not another to-do app.
 
-Suggested roles for a team of three (flexible — everyone touches the full stack):
-- **Game & UI** — Canvas character and worlds, screens, the Balance Wheel.
-- **Backend & Data** — Postgres, authentication, scheduling engine, XP ledger.
-- **AI Integration** — agents, prompts, validation and user testing.
+**Team roles**
+- **Guilherme Prates — Team lead and developer:** full-stack implementation, AI integration, game layer and project management.
+- **Christian Andre Martinez — Reviewer and evaluator:** reviews features, mechanics and design, evaluates the product against the project goals, and gives feedback before each milestone.
