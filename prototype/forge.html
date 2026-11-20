@@ -1,0 +1,86 @@
+<title>Forja de Personagens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Character forge: controls on the left, the living sprite in the middle, all eight directions underneath. Same dark game look as the prototype. */
+:root {
+  color-scheme: dark;
+  --bg: #0d1016; --panel: #151a22; --panel-2: #1b212b; --line: #2b3341;
+  --fg: #ebe6da; --muted: #9ba3b1; --amber: #f2b24a; --amber-ink: #24180a;
+  --display: "Pixelify Sans", "Courier New", ui-monospace, monospace;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); color: var(--fg); margin: 0; }
+body { font: 14px/1.5 var(--body); padding: 16px max(16px, env(safe-area-inset-left, 0px)) 28px max(16px, env(safe-area-inset-right, 0px)); }
+.app { max-width: 1280px; margin: 0 auto; display: grid; gap: 14px; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+h1 { font: 700 24px/1.1 var(--display); margin: 0; letter-spacing: .02em; }
+h1 small { font: 400 15px var(--display); color: var(--muted); margin-left: 8px; }
+.top p { margin: 0; color: var(--muted); font-size: 13px; max-width: 62ch; }
+.main { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 880px) { .main { grid-template-columns: minmax(0, 1fr); } .ctrl { order: 2; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
+.card h2 { font: 600 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.grp { display: grid; gap: 6px; }
+.grp > span { font: 600 11.5px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 600 12.5px var(--display); color: var(--fg); background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 6px 9px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.sw { width: 26px; height: 26px; border-radius: 3px; border: 2px solid var(--line); cursor: pointer; padding: 0; }
+.sw[aria-pressed="true"] { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
+.stage { background: radial-gradient(ellipse at 50% 78%, #2a3524 0, #1a2016 55%, #141912 100%); border: 2px solid var(--line); border-radius: 4px; display: grid; place-items: center; padding: 10px; position: relative; }
+canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; max-width: 100%; }
+#big { width: min(100%, 504px); height: auto; aspect-ratio: 72 / 64; }
+.rot { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; }
+.btn { font: 600 14px/1.1 var(--display); color: var(--fg); background: var(--panel-2); border: 1px solid #3a4456; border-bottom-width: 3px; border-radius: 3px; padding: 8px 12px 7px; cursor: pointer; }
+.btn.primary { background: var(--amber); color: var(--amber-ink); border-color: #b9802b; }
+.dirlab { font: 600 13px var(--display); color: var(--muted); min-width: 7ch; text-align: center; }
+.strip { background: #141912; border: 1px solid var(--line); border-radius: 4px; padding: 8px; overflow-x: auto; }
+#dirs { width: 100%; min-width: 560px; height: auto; aspect-ratio: 272 / 46; }
+.labs { display: grid; grid-template-columns: repeat(8, 1fr); min-width: 560px; font: 600 11.5px var(--display); color: var(--muted); text-align: center; letter-spacing: .06em; }
+.note { color: var(--muted); font-size: 13px; margin: 0; }
+.note b { color: var(--fg); }
+.foot { color: var(--muted); font-size: 12.5px; max-width: 80ch; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+</style>
+<div class="app">
+  <header class="top">
+    <h1>Forja de Personagens <small>Life Quest · motor de sprites 2D</small></h1>
+    <p>Cada parte do herói é desenhada pixel a pixel e montada em camadas sobre o esqueleto de animação do jogo. Troque o visual e veja as 8 direções ao vivo.</p>
+  </header>
+  <div class="main">
+    <aside class="card ctrl" aria-label="Escolhas do personagem">
+      <h2>Visual</h2>
+      <div class="grp"><span>Cabelo</span><div class="chips" id="c-hair"></div></div>
+      <div class="grp"><span>Cor do cabelo</span><div class="chips" id="c-hairColor"></div></div>
+      <div class="grp"><span>Pele</span><div class="chips" id="c-skin"></div></div>
+      <div class="grp"><span>Olhos</span><div class="chips" id="c-eyes"></div></div>
+      <div class="grp"><span>Cor-assinatura</span><div class="chips" id="c-sig"></div></div>
+      <h2>Equipamento</h2>
+      <div class="grp"><span>Roupa</span><div class="chips" id="c-body"></div></div>
+      <div class="grp"><span>Arma</span><div class="chips" id="c-weapon"></div></div>
+      <div class="grp"><span>Cabeça</span><div class="chips" id="c-head"></div></div>
+      <div class="grp"><span>Costas</span><div class="chips" id="c-back"></div></div>
+      <div class="grp"><span>Acessório</span><div class="chips" id="c-acc"></div></div>
+    </aside>
+    <section class="card" aria-label="Pré-visualização">
+      <div class="row"><h2>Animação</h2><button class="btn primary" id="export" type="button">Baixar folha PNG</button></div>
+      <div class="chips" id="c-anim"></div>
+      <div class="stage">
+        <canvas id="big" width="72" height="64" aria-label="Herói animado em tamanho grande"></canvas>
+        <div class="rot"><button class="btn" id="rl" type="button" aria-label="Girar para a esquerda">◀</button><span class="dirlab" id="dl">S</span><button class="btn" id="rr" type="button" aria-label="Girar para a direita">▶</button></div>
+      </div>
+      <div class="strip">
+        <canvas id="dirs" width="272" height="46" aria-label="As oito direções"></canvas>
+        <div class="labs"><span>S</span><span>SE</span><span>E</span><span>NE</span><span>N</span><span>NO</span><span>O</span><span>SO</span></div>
+      </div>
+      <p class="note"><b>Como funciona:</b> cabeça, cabelo, tronco, roupa, pés e equipamentos são moldes de pixel desenhados à mão em 5 vistas (as outras 3 são espelhadas). Braços e pernas são traços de 2–3 px entre as juntas do esqueleto, então toda pose do jogo funciona em todas as direções. Por fim entram a linha interna e o contorno escuro.</p>
+    </section>
+  </div>
+  <p class="foot">A folha exportada tem quadros de 48×64 px: uma linha por animação e direção, 8 quadros por linha. Personagens originais: os pacotes de referência foram estudados (proporções, paletas, contornos), não copiados.</p>
+</div>
+<script>
+{{SCRIPTS}}
+</script>

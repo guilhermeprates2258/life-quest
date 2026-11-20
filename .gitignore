@@ -147,3 +147,10 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Prototype: build outputs, screenshots and local art packs
+prototype/refugio-life-quest.html
+prototype/forja-de-personagens.html
+prototype/out/
+prototype/**/__pycache__/
+art-packs/
