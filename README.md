@@ -4,7 +4,7 @@
 
 Senior project for **CSE 499** at **Brigham Young University–Idaho**.
 
-> **Status:** Proposal stage. A working single-file prototype exists; this repository will hold the production version built during the semester.
+> **Status:** Prototype stage. The interactive prototype (onboarding, hero creator, Balance Wheel, two game scenarios) is in [`prototype/`](prototype/); the production app will be built during the semester.
 
 ---
 
@@ -97,14 +97,15 @@ flowchart LR
 ## Project structure
 
 ```
-docs/   Project proposal and design documentation
+docs/        Project proposal and design documentation
+prototype/   Interactive browser prototype: onboarding, hero, Zombie City and the Ruins
 ```
 
-The application code will be added once the Next.js project is scaffolded.
+The production application code will be added once the Next.js project is scaffolded.
 
 ## Getting started
 
-Setup instructions will be added with the first application commit.
+To run the prototype, see [`prototype/README.md`](prototype/README.md). Setup instructions for the production app will be added with its first commit.
 
 ## Team
 
