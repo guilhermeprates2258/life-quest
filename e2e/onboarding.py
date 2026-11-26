@@ -21,6 +21,8 @@ async def main():
         pg = await ctx.new_page()
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
+        csp = []
+        pg.on("console", lambda m: csp.append(m.text) if "Content Security Policy" in m.text else None)
         shot = lambda n: pg.screenshot(path=f"{OUT}/{n}.png", full_page=True)
 
         r = await pg.goto(BASE + "/jogo")
@@ -35,6 +37,9 @@ async def main():
         check("short password refused", "10" in await pg.inner_text("p.err"))
         await pg.fill("input[name=password]", PW); await pg.click("button:has-text('Criar conta')")
         await pg.wait_for_url("**/jornada"); await pg.wait_for_selector("text=Combinado"); await shot("02-acordo")
+        await pg.goto(BASE + "/jogo")
+        check("game before a hero exists sends back to the journey", pg.url.endswith("/jornada"))
+        await pg.wait_for_selector("text=Combinado")
         await pg.click("text=Combinado")
         await pg.wait_for_selector("input[name=name]"); await pg.fill("input[name=name]", "Guilherme Prates"); await shot("03-perfil")
         await pg.click("button:has-text('Continuar')")
@@ -115,6 +120,7 @@ async def main():
         await pg.click("button:has-text('Entrar')"); await pg.wait_for_selector("p.err")
         check("deleted account can no longer sign in", True)
         check("no uncaught page errors", not errors, "; ".join(errors[:3]))
+        check("no Content-Security-Policy violations", not csp, "; ".join(csp[:3]))
         await b.close()
     failed = [c for c in checks if not c[1]]
     print(f"\n{len(checks) - len(failed)}/{len(checks)} checks passed")

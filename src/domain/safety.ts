@@ -27,7 +27,7 @@ export function stricter(a: SafetyLevel, b: SafetyLevel): SafetyLevel {
   return rank[a] >= rank[b] ? a : b;
 }
 
-/** Help resources shown by the UI. Numbers verified for Brazil (CVV 188, SAMU 192) and the US (988). */
+/** Help resources shown by the UI. Checked 2026-11-26: CVV 188 free 24 h (conass.org.br, cvv.org.br), SAMU 192, US 988 call or text (samhsa.gov/find-support/in-crisis). */
 export const HELP_RESOURCES = [
   { country: "BR", name: "CVV — Centro de Valorização da Vida", contact: "188 (ligação gratuita, 24 h) ou cvv.org.br" },
   { country: "BR", name: "SAMU, em emergência", contact: "192" },
