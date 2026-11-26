@@ -154,3 +154,11 @@ prototype/forja-de-personagens.html
 prototype/out/
 prototype/**/__pycache__/
 art-packs/
+
+# Next.js app
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+.env*.local
+.env
