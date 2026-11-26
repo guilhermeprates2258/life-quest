@@ -41,6 +41,8 @@ export interface Micro {
   /** `${dimension}:${slug(label)}` — stable key stored in the database */
   key: string;
   label: string;
+  /** label that makes sense on its own, outside the wheel ("Individual" → "Espiritualidade individual") */
+  display: string;
   dimension: DimensionKey;
   dimensionLabel: string;
   axis: AxisKey;
@@ -48,9 +50,19 @@ export interface Micro {
   index: number;
 }
 
+const DISPLAY: Record<string, string> = {
+  "espiritualidade:individual": "Espiritualidade individual",
+  "espiritualidade:comunitaria": "Espiritualidade comunitária",
+  "esfera_intima:familiar": "Família",
+  "esfera_intima:conjugal_amorosa": "Vida amorosa",
+  "capacitacao:tecnica": "Capacitação técnica",
+  "capacitacao:comportamental": "Capacitação comportamental",
+};
+
 export const MICROS: readonly Micro[] = DIMENSIONS.flatMap((d) => d.micros.map((m) => ({ m, d }))).map(({ m, d }, index) => ({
   key: `${d.key}:${slug(m)}`,
   label: m,
+  display: DISPLAY[`${d.key}:${slug(m)}`] ?? m,
   dimension: d.key,
   dimensionLabel: d.label,
   axis: d.axis,

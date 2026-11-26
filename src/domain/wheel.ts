@@ -58,14 +58,14 @@ export function focusCandidates(scores: Scores, importantKeys: readonly string[]
 /** The anchor of Discovery question 1: the lowest and the highest important micro, with their scores. */
 export function gapAnchor(scores: Scores, importantKeys: readonly string[] = []): { low: { key: string; label: string; score: number }; high: { key: string; label: string; score: number } } {
   const marked = new Set(importantKeys);
-  const pool = marked.size >= 2 ? MICROS.filter((m) => marked.has(m.key)) : [...MICROS];
-  const byScore = [...pool].sort((a, b) => (scores[a.index] ?? 0) - (scores[b.index] ?? 0) || a.index - b.index);
-  const lo = byScore[0]!;
-  const hi = [...byScore].reverse().find((m) => (scores[m.index] ?? 0) > (scores[lo.index] ?? 0)) ?? byScore[byScore.length - 1]!;
-  return {
-    low: { key: lo.key, label: lo.label, score: scores[lo.index] ?? 0 },
-    high: { key: hi.key, label: hi.label, score: scores[hi.index] ?? 0 },
-  };
+  const byScore = (pool: readonly (typeof MICROS)[number][]) => [...pool].sort((a, b) => (scores[a.index] ?? 0) - (scores[b.index] ?? 0) || a.index - b.index);
+  const important = marked.size ? byScore(MICROS.filter((m) => marked.has(m.key))) : [];
+  const all = byScore(MICROS);
+  /* the low end comes from what matters to the person; the high end is the strongest area anywhere that is higher */
+  const lo = important[0] ?? all[0]!;
+  const hi = [...all].reverse().find((m) => (scores[m.index] ?? 0) > (scores[lo.index] ?? 0)) ?? all[all.length - 1]!;
+  const pack = (m: (typeof MICROS)[number]) => ({ key: m.key, label: m.display, score: scores[m.index] ?? 0 });
+  return { low: pack(lo), high: pack(hi) };
 }
 
 /* ------------------------------------------------------------ combination patterns (C1–C14)

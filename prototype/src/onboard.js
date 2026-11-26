@@ -7,17 +7,25 @@ const ONB = {
   data: null,              /* {name, age, spec, ratings[24], answers[]} */
   sel: 0, anim: 'idle', animT: 0, face: 0.35, q: 0,
 };
-const ONB_KEY = 'lq.onboarding.v1';
+const ONB_KEY = 'lq.onboarding.v2';
 const ONB_STEPS = [['who', 'Você'], ['hero', 'Herói'], ['axes', 'Perguntas'], ['done', 'Início']];
 const ONB_GEAR = { body: 'jacket', weapon: 'machete', head: 'headlamp', back: 'backpack', acc: 'watch', legs: 'jeans', gun: null, neck: null };
-/* the Balance Wheel: four axes, six areas each (a first cut; the final list is still being written) */
+/* the Balance Wheel: the official taxonomy (4 axes, 11 dimensions, 24 micro-areas), same as src/domain/taxonomy.ts in the app.
+   Areas are listed clockwise from the top; names are the self-explanatory "display" labels. */
 const AXES = [
-  { id: 'saude', name: 'Saúde', color: '#5fd38a', dark: '#1f4a33', icon: 'potion_s', areas: ['Sono', 'Alimentação', 'Exercício', 'Energia', 'Saúde mental', 'Descanso'] },
-  { id: 'rel', name: 'Relacionamentos', color: '#ff7a9c', dark: '#5a2233', icon: 'honey', areas: ['Família', 'Parceria', 'Amizades', 'Comunidade', 'Comunicação', 'Tempo junto'] },
-  { id: 'pessoal', name: 'Crescimento pessoal', color: '#b48cff', dark: '#36285c', icon: 'herb', areas: ['Propósito', 'Aprendizado', 'Fé e valores', 'Lazer', 'Criatividade', 'Disciplina'] },
-  { id: 'prof', name: 'Crescimento profissional', color: '#ffc457', dark: '#5a4115', icon: 'coin', areas: ['Carreira', 'Finanças', 'Entregas', 'Habilidades', 'Reconhecimento', 'Equilíbrio'] },
+  { id: 'saude', name: 'Saúde', color: '#5fd38a', dark: '#1f4a33', icon: 'potion_s' },
+  { id: 'rel', name: 'Relações', color: '#ff7a9c', dark: '#5a2233', icon: 'honey' },
+  { id: 'pessoal', name: 'Desenv. Pessoal', color: '#b48cff', dark: '#36285c', icon: 'herb' },
+  { id: 'prof', name: 'Desenv. Profissional', color: '#ffc457', dark: '#5a4115', icon: 'coin' },
 ];
-const AREAS = AXES.flatMap((a, ai) => a.areas.map(n => ({ name: n, axis: ai })));
+const AREAS = [
+  [0, 'Espiritualidade individual'], [0, 'Espiritualidade comunitária'],
+  [1, 'Família'], [1, 'Vida amorosa'], [1, 'Amizades'],
+  [1, 'Vida social (conexão)'], [1, 'Comunidade (pertencimento)'], [1, 'Sociedade (contribuição)'],
+  [2, 'Bem-estar e autoestima'], [2, 'Propósito, sentido e coerência'], [2, 'Diversão'], [2, 'Hobbies'], [2, 'Novos interesses'], [2, 'Novas experiências'],
+  [3, 'Fluxo mensal'], [3, 'Reservas e patrimônio'], [3, 'Capacitação técnica'], [3, 'Capacitação comportamental'], [3, 'Energia e motivação'], [3, 'Entregas'],
+  [0, 'Repouso'], [0, 'Pausa e reflexão'], [0, 'Exercícios'], [0, 'Nutrição'],
+].map(([axis, name]) => ({ name, axis }));
 /* sample Discovery questions: the first is built from the person's own wheel, the rest are placeholders */
 const ONB_QS = [
   { kind: 'anchor' },

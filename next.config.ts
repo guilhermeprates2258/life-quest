@@ -11,6 +11,8 @@ const securityHeaders = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  /* files read at runtime by route handlers must ship with the serverless functions */
+  outputFileTracingIncludes: { "/jogo": ["./game-dist/**"], "/arte/heroi/[id]": ["./private-assets/heroes/**"] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

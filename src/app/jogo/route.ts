@@ -1,0 +1,34 @@
+/* The game prototype, served only to signed-in people (its art is licensed). The hero chosen in onboarding is handed
+   to the game before its scripts run, so the game's own opening is skipped. */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { currentUser } from "@/auth/session";
+import { db } from "@/db/client";
+import { onboardingSnapshot } from "@/db/repo";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: Request) {
+  const u = await currentUser();
+  if (!u) return Response.redirect(new URL("/entrar", req.url), 303);
+  const s = await onboardingSnapshot(db(), u.userId);
+  let html: string;
+  try {
+    html = await readFile(path.join(process.cwd(), "game-dist", "refugio-life-quest.html"), "utf8");
+  } catch {
+    return new Response("O jogo ainda não foi montado (npm run build:game).", { status: 503 });
+  }
+  const h = s.heroRow;
+  const profile = {
+    done: true,
+    name: s.displayName ?? "",
+    age: s.birthYear ? new Date().getUTCFullYear() - s.birthYear : 25,
+    spec: h ? { name: h.name, model: h.model, skin: h.skin, hair: h.hair, hairColor: h.hairColor, eyes: h.eyes, sig: h.sig, beard: h.beard ?? undefined } : undefined,
+    ratings: [],
+    answers: [],
+  };
+  const boot = `<script>try{localStorage.setItem('lq.onboarding.v2',${JSON.stringify(JSON.stringify(profile)).replace(/</g, "\\u003c")})}catch(e){}</script>`;
+  /* the prototype page is a body fragment (it was authored for the artifact viewer); give it a full document */
+  const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>${boot}</head><body>${html}</body></html>`;
+  return new Response(doc, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } });
+}

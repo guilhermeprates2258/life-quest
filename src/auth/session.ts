@@ -1,5 +1,5 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db/client";
@@ -10,9 +10,12 @@ export async function startSession(userId: string) {
   const token = newToken();
   await createSession(db(), userId, hashToken(token), sessionExpiry());
   const jar = await cookies();
+  const host = (await headers()).get("host") ?? "";
+  /* Secure everywhere except plain-http localhost, where browsers would drop a Secure cookie during local testing */
+  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: !local,
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_DAYS * 86_400,

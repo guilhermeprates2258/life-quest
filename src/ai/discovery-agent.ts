@@ -31,7 +31,7 @@ export const DiscoveryOutput = z.object({
 export type DiscoveryOutput = z.infer<typeof DiscoveryOutput>;
 
 export function systemPrompt(scores: Scores, importance: readonly string[]): string {
-  const wheel = MICROS.map((m) => `${m.key} (${m.label}) = ${scores[m.index]}${importance.includes(m.key) ? " ★importante" : ""}`).join("\n");
+  const wheel = MICROS.map((m) => `${m.key} (${m.display}) = ${scores[m.index]}${importance.includes(m.key) ? " ★importante" : ""}`).join("\n");
   const { low, high } = gapAnchor(scores, importance);
   return `Você conduz a Descoberta do Life Quest: sete perguntas curtas que ajudam a pessoa a entender a própria vida a partir da Roda de Equilíbrio.
 
@@ -61,6 +61,23 @@ export function userPrompt(turns: readonly Turn[], next: { step: DiscoveryStep; 
   return `${hist ? "Conversa até agora:\n" + hist + "\n\n" : ""}Agora escreva ${next.followUp ? "UM aprofundamento da etapa" : "a pergunta da etapa"} "${next.step}" (${fn.fn}). Também extraia os sinais da ÚLTIMA resposta e diga se ela precisa de aprofundamento.`;
 }
 
+const STEP_COMPONENT: Record<DiscoveryStep, (typeof COMPONENTS)[number]> = {
+  lacuna: "prioridades", valores: "valores", historico: "evitar", melhor_eu: "construir", autoconcordancia: "valores", eu_temido: "evitar", obstaculo: "sacrificios",
+};
+
+function safetyFromModel(out: DiscoveryOutput | null): SafetyLevel {
+  return out?.safety ?? "ok";
+}
+
+/** First sentence of the answer, cut to 15 words: a literal quote the person can recognise. */
+export function ruleSignals(step: DiscoveryStep, answer: string): DiscoveryOutput["signals"] {
+  const a = answer.trim();
+  if (a.split(/\s+/).length < 4 || /^n[aã]o sei\b/i.test(a)) return [];
+  const sentence = a.split(/(?<=[.!?])\s+/)[0]!.replace(/[.!?]+$/, "");
+  const quote = sentence.split(/\s+/).slice(0, 15).join(" ");
+  return [{ evidence: quote, micro: null, component: STEP_COMPONENT[step], valence: "neutro", intensity: 3 }];
+}
+
 export interface TurnResult {
   action: ReturnType<typeof nextAction>;
   question: string | null;
@@ -85,7 +102,10 @@ export async function discoveryTurn(provider: LlmProvider | null, scores: Scores
   const action = nextAction(turns, out ? out.wantsFollowUp : vague);
   const safety = stricter(ruleSafety, out?.safety ?? "ok");
 
-  const raw = (out?.signals ?? []).map((s) => ({ ...s, evidence: s.evidence }));
+  /* without the model, the code keeps the person's own words as the signal (still a literal quote, never a summary);
+     nothing from an answer that triggered the clinical route is kept as an insight */
+  const lastTurn = turns.filter((t) => t.answer !== null).at(-1);
+  const raw = ruleSafety === "crise" || safetyFromModel(out) === "crise" ? [] : out ? out.signals : lastTurn ? ruleSignals(lastTurn.step, last) : [];
   const { kept, discarded } = filterByEvidence(raw, answers);
   const signals = kept.map((s) => ({ evidence: s.evidence, microKey: s.micro && isMicroKey(s.micro) ? s.micro : null, component: s.component, valence: s.valence, intensity: s.intensity }));
 

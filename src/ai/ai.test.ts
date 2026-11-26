@@ -81,3 +81,14 @@ describe("discovery agent", () => {
     expect(p).toContain("LITERALMENTE");
   });
 });
+
+describe("rule-based signals (no model)", () => {
+  it("keep the person's first sentence, up to 15 words, as a literal quote", async () => {
+    const r = await discoveryTurn(null, scores, [], answered("Trabalho demais e quando chego em casa só quero deitar. Depois vejo TV."));
+    expect(r.signals.map((s) => s.evidence)).toEqual(["Trabalho demais e quando chego em casa só quero deitar"]);
+  });
+  it("keep nothing from 'não sei' or from an answer that triggered the clinical route", async () => {
+    expect((await discoveryTurn(null, scores, [], answered("não sei bem o que dizer"))).signals).toEqual([]);
+    expect((await discoveryTurn(null, scores, [], answered("às vezes penso em me matar quando tudo dá errado"))).signals).toEqual([]);
+  });
+});

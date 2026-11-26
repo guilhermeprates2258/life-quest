@@ -50,6 +50,7 @@ export function fallbackQuestion(step: DiscoveryStep, scores: Scores, importantK
   switch (step) {
     case "lacuna": {
       const { low, high } = gapAnchor(scores, importantKeys);
+      if (high.score <= low.score) return `Você deu ${low.score} para quase tudo, inclusive ${low.label}. O que faria uma dessas áreas subir?`;
       return `Você deu ${low.score} para ${low.label} e ${high.score} para ${high.label}. O que sustenta essa diferença?`;
     }
     case "valores":
