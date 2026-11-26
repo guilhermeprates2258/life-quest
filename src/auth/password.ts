@@ -5,8 +5,26 @@ import { randomBytes, scrypt as scryptCb, timingSafeEqual, type ScryptOptions } 
 const N = 2 ** 17, r = 8, p = 1, KEYLEN = 64;
 const MAXMEM = 256 * N * r; // scrypt needs ~128·N·r bytes
 
+/* Each hash takes ~128 MB and hundreds of ms on libuv's small thread pool; at most two run at once so a burst of
+   sign-ins cannot starve file and DNS work for the rest of the app. */
+const MAX_PARALLEL = 2;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  /* a released slot is handed straight to the next waiter, so the count never exceeds the limit */
+  if (running >= MAX_PARALLEL) await new Promise<void>((resolve) => waiting.push(resolve));
+  else running++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
 function scrypt(password: string, salt: Buffer, keylen: number, opts: ScryptOptions): Promise<Buffer> {
-  return new Promise((resolve, reject) => scryptCb(password.normalize("NFKC"), salt, keylen, opts, (err, key) => (err ? reject(err) : resolve(key))));
+  return slot(() => new Promise((resolve, reject) => scryptCb(password.normalize("NFKC"), salt, keylen, opts, (err, key) => (err ? reject(err) : resolve(key)))));
 }
 
 export const PASSWORD_MIN = 10;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashPassword, validatePassword, verifyPassword } from "./password";
-import { hashToken, newToken, normalizeEmail, rateLimited, EMAIL_RE } from "./tokens";
+import { hashToken, newToken, normalizeEmail, EMAIL_RE } from "./tokens";
 
 describe("passwords", () => {
   it("hashes with a random salt and verifies", async () => {
@@ -33,11 +33,5 @@ describe("tokens", () => {
     expect(EMAIL_RE.test("ana@x.com")).toBe(true);
     expect(EMAIL_RE.test("ana@x")).toBe(false);
     expect(EMAIL_RE.test("a na@x.com")).toBe(false);
-  });
-  it("rate-limits repeated attempts per key", () => {
-    const now = 1_000_000;
-    for (let i = 0; i < 8; i++) expect(rateLimited("k", 8, 1000, now)).toBe(false);
-    expect(rateLimited("k", 8, 1000, now)).toBe(true);
-    expect(rateLimited("k", 8, 1000, now + 2000)).toBe(false);
   });
 });

@@ -10,10 +10,13 @@ import type { DiscoveryStep, Turn } from "@/domain/discovery";
 
 /* ---------------------------------------------------------------- accounts and sessions */
 export async function createUser(db: Db, email: string, passwordHash: string): Promise<string | null> {
-  const rows = await db.insert(t.users).values({ email: email.trim(), passwordHash }).onConflictDoNothing().returning({ id: t.users.id });
-  if (!rows[0]) return null;
-  await db.insert(t.profiles).values({ userId: rows[0].id });
-  return rows[0].id;
+  /* account and profile are created together or not at all */
+  return db.transaction(async (tx) => {
+    const rows = await tx.insert(t.users).values({ email: email.trim(), passwordHash }).onConflictDoNothing().returning({ id: t.users.id });
+    if (!rows[0]) return null;
+    await tx.insert(t.profiles).values({ userId: rows[0].id });
+    return rows[0].id;
+  });
 }
 
 export async function findUserByEmail(db: Db, email: string) {
@@ -68,7 +71,7 @@ export async function onboardingSnapshot(db: Db, userId: string): Promise<Onboar
     hero: hero ? { model: hero.model, name: hero.name } : null,
     heroRow: hero ?? null,
     scores: wheel ? (wheel.scores as (number | null)[]) : null,
-    wheelComplete: Boolean(wheel?.complete),
+    wheelComplete: Boolean(wheel?.complete && wheel.finalizedAt),
     importance: importanceDone ? marks.map((m) => m.k).filter((k) => k !== NONE_MARK) : null,
     readiness: (profile?.readiness as Readiness | null) ?? null,
     discoveryDone: Boolean(disc),
@@ -99,12 +102,20 @@ export async function saveHero(db: Db, userId: string, hero: HeroInput) {
     otherwise the draft row is updated, so partial progress survives closing the app. */
 export async function saveWheel(db: Db, userId: string, scores: readonly (number | null)[], complete: boolean) {
   const latest = await latestWheel(db, userId);
-  if (latest && !latest.complete) {
+  if (latest && !latest.finalizedAt) {
     await db.update(t.wheelAssessments).set({ scores: scores as number[], complete }).where(and(eq(t.wheelAssessments.id, latest.id), eq(t.wheelAssessments.userId, userId)));
     return latest.id;
   }
   const [row] = await db.insert(t.wheelAssessments).values({ userId, scores: scores as number[], complete }).returning({ id: t.wheelAssessments.id });
   return row!.id;
+}
+
+/** The person confirms the wheel: it becomes a fixed point of the history and later edits start a new assessment. */
+export async function finalizeWheel(db: Db, userId: string): Promise<boolean> {
+  const latest = await latestWheel(db, userId);
+  if (!latest?.complete) return false;
+  if (!latest.finalizedAt) await db.update(t.wheelAssessments).set({ finalizedAt: new Date() }).where(and(eq(t.wheelAssessments.id, latest.id), eq(t.wheelAssessments.userId, userId)));
+  return true;
 }
 
 export async function saveImportance(db: Db, userId: string, keys: readonly string[]) {
@@ -126,10 +137,14 @@ export async function saveReadiness(db: Db, userId: string, readiness: Readiness
 
 /* ---------------------------------------------------------------- discovery */
 export async function openDiscovery(db: Db, userId: string) {
-  const [open] = await db.select().from(t.discoverySessions).where(and(eq(t.discoverySessions.userId, userId), eq(t.discoverySessions.status, "aberta"))).limit(1);
-  if (open) return open;
+  /* one Discovery per person for now (a later revision opens a new one on purpose); the open one, else the finished one */
+  const current = () => db.select().from(t.discoverySessions).where(and(eq(t.discoverySessions.userId, userId), sql`${t.discoverySessions.status} in ('aberta','concluida')`)).orderBy(desc(t.discoverySessions.startedAt)).limit(1);
+  const [existing] = await current();
+  if (existing) return existing;
   const wheel = await latestWheel(db, userId);
-  const [row] = await db.insert(t.discoverySessions).values({ userId, wheelId: wheel?.id ?? null }).returning();
+  /* the partial unique index allows one open session; a concurrent request that loses the race reads the winner */
+  await db.insert(t.discoverySessions).values({ userId, wheelId: wheel?.id ?? null }).onConflictDoNothing();
+  const [row] = await current();
   return row!;
 }
 
@@ -165,6 +180,17 @@ export async function finishDiscovery(db: Db, userId: string, sessionId: string)
   await db.update(t.profiles).set({ onboardingDoneAt: new Date(), updatedAt: new Date() }).where(eq(t.profiles.userId, userId));
 }
 
+/** The clinical route pauses the game and the questions until the person chooses to continue (a "retomada" row). */
+export async function safetyPaused(db: Db, userId: string): Promise<boolean> {
+  const [last] = await db
+    .select({ level: t.safetyEvents.level })
+    .from(t.safetyEvents)
+    .where(and(eq(t.safetyEvents.userId, userId), sql`${t.safetyEvents.level} in ('crise','retomada')`))
+    .orderBy(desc(t.safetyEvents.createdAt))
+    .limit(1);
+  return last?.level === "crise";
+}
+
 export async function recordSafetyEvent(db: Db, userId: string, level: string, source: string) {
   await db.insert(t.safetyEvents).values({ userId, level, source });
 }
@@ -172,16 +198,51 @@ export async function recordSafetyEvent(db: Db, userId: string, level: string, s
 /** LGPD Art. 18 (access and portability): everything stored about the person, as plain data. */
 export async function exportUserData(db: Db, userId: string) {
   const [user] = await db.select({ email: t.users.email, createdAt: t.users.createdAt }).from(t.users).where(eq(t.users.id, userId));
+  const mine = <T extends { userId: unknown }>(table: T) => eq((table as unknown as { userId: typeof t.users.id }).userId, userId);
   return {
+    exportedAt: new Date().toISOString(),
     account: user,
-    profile: (await db.select().from(t.profiles).where(eq(t.profiles.userId, userId)))[0] ?? null,
-    hero: (await db.select().from(t.heroes).where(eq(t.heroes.userId, userId)))[0] ?? null,
-    wheels: await db.select().from(t.wheelAssessments).where(eq(t.wheelAssessments.userId, userId)),
+    profile: (await db.select().from(t.profiles).where(mine(t.profiles)))[0] ?? null,
+    hero: (await db.select().from(t.heroes).where(mine(t.heroes)))[0] ?? null,
+    wheels: await db.select().from(t.wheelAssessments).where(mine(t.wheelAssessments)),
     importance: await importanceKeys(db, userId),
-    discovery: await db.select().from(t.discoveryTurns).where(eq(t.discoveryTurns.userId, userId)),
+    discoverySessions: await db.select().from(t.discoverySessions).where(mine(t.discoverySessions)),
+    discovery: await db.select().from(t.discoveryTurns).where(mine(t.discoveryTurns)),
     insights: await listInsights(db, userId),
-    goals: await db.select().from(t.goals).where(eq(t.goals.userId, userId)),
-    activities: await db.select().from(t.activities).where(eq(t.activities.userId, userId)),
-    xp: await db.select().from(t.xpLedger).where(eq(t.xpLedger.userId, userId)),
+    /* level and time only: the text that triggered help was never stored */
+    safetyEvents: await db.select().from(t.safetyEvents).where(mine(t.safetyEvents)),
+    visions: await db.select().from(t.lifeVisions).where(mine(t.lifeVisions)),
+    focusAndGuard: await db.select().from(t.focusGuard).where(mine(t.focusGuard)),
+    routine: (await db.select().from(t.routines).where(mine(t.routines)))[0] ?? null,
+    goals: await db.select().from(t.goals).where(mine(t.goals)),
+    activities: await db.select().from(t.activities).where(mine(t.activities)),
+    activityInstances: await db.select().from(t.activityInstances).where(mine(t.activityInstances)),
+    checkins: await db.select().from(t.checkins).where(mine(t.checkins)),
+    xp: await db.select().from(t.xpLedger).where(mine(t.xpLedger)),
+    /* active sign-ins: when they were created and expire (the token itself is never stored) */
+    sessions: await db.select({ createdAt: t.sessions.createdAt, expiresAt: t.sessions.expiresAt }).from(t.sessions).where(mine(t.sessions)),
   };
+}
+
+/* ---------------------------------------------------------------- rate limiting */
+/** Counts one attempt for `keyHash` in a fixed window and returns the count so far (one atomic statement). */
+export async function hitRateLimit(db: Db, keyHash: string, windowMs: number): Promise<number> {
+  const secs = Math.max(1, Math.round(windowMs / 1000));
+  const res = await db.execute<{ count: number }>(sql`
+    insert into rate_limits (key, count, window_end) values (${keyHash}, 1, now() + make_interval(secs => ${secs}))
+    on conflict (key) do update set
+      count = case when rate_limits.window_end < now() then 1 else rate_limits.count + 1 end,
+      window_end = case when rate_limits.window_end < now() then now() + make_interval(secs => ${secs}) else rate_limits.window_end end
+    returning count`);
+  return Number(res.rows[0]?.count ?? 1);
+}
+
+export async function clearRateLimit(db: Db, keyHash: string) {
+  await db.delete(t.rateLimits).where(eq(t.rateLimits.key, keyHash));
+}
+
+/** Housekeeping, run opportunistically: expired limiter windows and expired sessions. */
+export async function purgeExpired(db: Db) {
+  await db.delete(t.rateLimits).where(sql`${t.rateLimits.windowEnd} < now() - interval '1 day'`);
+  await purgeExpiredSessions(db);
 }

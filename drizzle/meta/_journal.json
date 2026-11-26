@@ -15,6 +15,27 @@
       "when": 1795723028438,
       "tag": "0001_guarantees",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795724640980,
+      "tag": "0002_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795724878092,
+      "tag": "0003_wheel_final",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795725004148,
+      "tag": "0004_rate_limits",
+      "breakpoints": true
     }
   ]
 }

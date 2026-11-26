@@ -71,6 +71,28 @@ describe("discovery agent", () => {
     expect(r2.safety).toBe("crise");
   });
 
+  it("a crisis stops the scripted questions, whichever turn it appears on (audit C1/H2)", async () => {
+    const r = await discoveryTurn(null, scores, [], answered("queria morrer"));
+    expect(r.action).toEqual({ kind: "done", reason: "pausa" });
+    expect(r.question).toBeNull();
+  });
+
+  it("a crisis sentence from an earlier answer is never stored, even if the model quotes it later (audit M1)", async () => {
+    const turns: Turn[] = [
+      { step: "lacuna", followUp: false, question: "q", answer: "às vezes penso em me matar" },
+      { step: "valores", followUp: false, question: "q", answer: "Quando ajudei meu irmão na mudança" },
+    ];
+    const r = await discoveryTurn(fake({ wantsFollowUp: false, question: "O que você já tentou mudar antes?", signals: [{ evidence: "às vezes penso em me matar", micro: null, component: "evitar", valence: "neg", intensity: 3 }, { evidence: "ajudei meu irmão na mudança", micro: null, component: "valores", valence: "pos", intensity: 2 }], safety: "ok" }), scores, [], turns);
+    expect(r.signals.map((s) => s.evidence)).toEqual(["ajudei meu irmão na mudança"]);
+  });
+
+  it("asks for an example after a short answer, and something smaller after 'não sei'", async () => {
+    const short = await discoveryTurn(null, scores, [], answered("trabalho demais"));
+    expect(short.question).toMatch(/exemplo/);
+    const dk = await discoveryTurn(null, scores, [], answered("não sei"));
+    expect(dk.question).toMatch(/Tudo bem não saber/);
+  });
+
   it("the contract rejects extra-long questions and too many signals", () => {
     expect(DiscoveryOutput.safeParse({ wantsFollowUp: false, question: "x".repeat(400), signals: [], safety: "ok" }).success).toBe(false);
   });

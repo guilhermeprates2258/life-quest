@@ -7,6 +7,9 @@ import { axisAverages, readPatterns, extremes } from "@/domain/wheel";
 import { AXES, AXIS_KEYS, MICROS } from "@/domain/taxonomy";
 import { Agreement, Profile, HeroStep, WheelStep, ImportanceStep, ReadinessStep, DiscoveryStep } from "./steps";
 import { signOut } from "@/app/actions";
+import { redirect } from "next/navigation";
+import { planSnapshot } from "@/db/plan-repo";
+import { planStep } from "@/domain/plan";
 
 export const metadata = { title: "Sua jornada · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -16,6 +19,7 @@ export default async function Page() {
   const s = await onboardingSnapshot(db(), u.userId);
   const step = nextStep({ ...s, scores: s.wheelComplete ? s.scores : null });
   const idx = ONBOARDING_STEPS.findIndex((x) => x.key === step);
+  if (step === "concluido" && planStep(await planSnapshot(db(), u.userId)) === "pronto") redirect("/hoje");
 
   return (
     <main className="shell">
@@ -24,7 +28,7 @@ export default async function Page() {
         <Link className="small" href="/conta">Conta</Link>
       </div>
       {step !== "concluido" && (
-        <ol className="steps" aria-label={`Etapa ${idx + 1} de ${ONBOARDING_STEPS.length}: ${ONBOARDING_STEPS[idx]?.label}`}>
+        <ol className="steps" aria-label={idx === 0 ? "Antes de começar" : `Etapa ${idx} de ${ONBOARDING_STEPS.length - 1}: ${ONBOARDING_STEPS[idx]?.label}`}>
           {ONBOARDING_STEPS.map((x, i) => <li key={x.key} data-st={i < idx ? "done" : i === idx ? "now" : "next"} />)}
         </ol>
       )}
@@ -68,10 +72,12 @@ function Done({ s }: { s: Awaited<ReturnType<typeof onboardingSnapshot>> }) {
       )}
       <ol className="small">
         <li>Visão de vida, com as suas palavras</li>
-        <li>Metas de 10, 5, 3 e 1 ano, cada uma com o seu preço</li>
+        <li>Foco e linha de guarda</li>
+        <li>Metas de 1 ano, cada uma com o seu preço</li>
         <li>Plano semanal que cabe no tempo que você tem</li>
       </ol>
-      <a className="btn" href="/jogo">Entrar no mundo</a>
+      <Link className="btn" href="/plano">Montar meu plano</Link>
+      <a className="btn ghost" href="/jogo">Ver meu herói no mundo</a>
       <form action={signOut}><button className="btn ghost">Sair</button></form>
     </>
   );

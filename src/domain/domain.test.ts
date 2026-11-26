@@ -235,6 +235,12 @@ describe("safety screen", () => {
     expect(screen("quero matar a saudade da família")).toBe("ok");
     expect(screen("trabalho demais")).toBe("ok");
   });
+  it("catches common phrasings with or without accents (audit H1)", () => {
+    const crisis = ["penso em suicídio", "SUICIDIO", "queria morrer", "tenho vontade de morrer", "quero acabar com a minha vida", "me mato", "já me cortei", "me corto", "quero sumir pra sempre", "não tenho mais vontade de viver", "quero dormir e não acordar mais", "quero me jogar da ponte"];
+    for (const p of crisis) expect(screen(p), p).toBe("crise");
+    expect(screen("estou deprimida")).toBe("apoio");
+    for (const p of ["quero cortar gastos", "corto o cabelo todo mês", "acabar com a preguiça", "me jogar de cabeça no projeto", "meu trabalho mata minha energia"]) expect(screen(p), p).toBe("ok");
+  });
   it("takes the stricter of two signals", () => {
     expect(stricter("ok", "crise")).toBe("crise");
     expect(stricter("apoio", "ok")).toBe("apoio");

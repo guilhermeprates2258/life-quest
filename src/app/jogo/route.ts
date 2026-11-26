@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { currentUser } from "@/auth/session";
 import { db } from "@/db/client";
-import { onboardingSnapshot } from "@/db/repo";
+import { onboardingSnapshot, safetyPaused } from "@/db/repo";
+import { nextStep } from "@/domain/onboarding";
 import { gameCsp } from "@/security/csp";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +14,9 @@ export async function GET(req: Request) {
   const u = await currentUser();
   if (!u) return Response.redirect(new URL("/entrar", req.url), 303);
   const s = await onboardingSnapshot(db(), u.userId);
-  /* the game needs a hero; without one it would crash, so finish that step first */
-  if (!s.heroRow) return Response.redirect(new URL("/jornada", req.url), 303);
+  /* the game opens after the onboarding (it needs the hero) and stays paused while the clinical route is open */
+  if (await safetyPaused(db(), u.userId)) return Response.redirect(new URL("/ajuda?pausa=1", req.url), 303);
+  if (!s.heroRow || nextStep({ ...s, scores: s.wheelComplete ? s.scores : null }) !== "concluido") return Response.redirect(new URL("/jornada", req.url), 303);
   let html: string;
   try {
     html = await readFile(path.join(process.cwd(), "game-dist", "refugio-life-quest.html"), "utf8");

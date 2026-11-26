@@ -11,9 +11,23 @@ import { READINESS, READINESS_KEYS, type Readiness } from "@/domain/motivation";
 import { BEARDS, EYE_COLORS, HAIRS, HAIR_COLORS, HERO_MODELS, SIG_COLORS, SKIN, type HeroChoice, type HeroModel } from "@/domain/hero";
 import { HELP_RESOURCES } from "@/domain/safety";
 
+/** Runs a server action from a button: an error it returns, or a failure on the way, becomes a message on the screen
+    instead of a broken page; nothing typed is lost. */
+export const OOPS = "Algo falhou do nosso lado. Nada se perdeu: tente de novo em instantes.";
+export async function guarded(fn: () => Promise<{ error?: string } | void | undefined>, onErr: (m: string) => void, onOk: () => void) {
+  try {
+    const r = await fn();
+    if (r && r.error) onErr(r.error);
+    else onOk();
+  } catch {
+    onErr(OOPS);
+  }
+}
+
 /* ---------------------------------------------------------------- 1. agreement */
 export function Agreement() {
   const [pending, start] = useTransition();
+  const [err, setErr] = useState<string>();
   const router = useRouter();
   return (
     <>
@@ -22,11 +36,12 @@ export function Agreement() {
       <div className="panel stack">
         <p className="lead"><b>Você decide tudo; eu proponho.</b> Nenhuma meta, visão ou plano entra sem o seu aceite.</p>
         <p className="lead"><b>Não sou terapia.</b> Se a conversa tocar em sofrimento sério, eu mostro onde buscar ajuda.</p>
-        <p className="lead"><b>Seus dados são só seus.</b> Ninguém mais vê suas respostas. Você pode baixar ou apagar tudo na sua conta.</p>
+        <p className="lead"><b>Seus dados são só seus.</b> Nenhuma outra pessoa vê suas respostas. Para formular as perguntas, elas passam por um serviço de IA (Anthropic), só para isso. Você pode baixar ou apagar tudo na sua conta.</p>
         <p className="lead"><b>Tudo que eu concluir sobre você vai citar as suas palavras.</b> Se eu não tiver uma frase sua, não concluo.</p>
       </div>
       <div className="grow" />
-      <button className="btn" disabled={pending} onClick={() => start(async () => { await A.acceptAgreement(); router.refresh(); })}>Combinado</button>
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="btn" disabled={pending} onClick={() => start(() => guarded(A.acceptAgreement, setErr, () => router.refresh()))}>Combinado</button>
     </>
   );
 }
@@ -43,7 +58,7 @@ export function Profile() {
       <span className="kicker">Etapa 1 · Você</span>
       <h1>Quem está começando <em>a jornada?</em></h1>
       <label className="field panel">
-        <span className="label">Como quer ser chamado</span>
+        <span className="label">Como você quer que eu te chame</span>
         <input type="text" name="name" autoComplete="given-name" maxLength={40} required defaultValue={state?.name} aria-invalid={state?.field === "name"} />
       </label>
       <div className="panel stack">
@@ -55,6 +70,12 @@ export function Profile() {
         </div>
         <input id="age" name="age" type="range" min={13} max={100} value={age} onChange={(e) => setAge(Number(e.target.value))} aria-invalid={state?.field === "birthYear"} />
         <p className="small">A idade ajuda a calibrar as metas de 1, 3, 5 e 10 anos. Guardamos só o ano de nascimento.</p>
+        {age < 18 && (
+          <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
+            <input type="checkbox" name="guardian" required />
+            <span>Uma pessoa responsável por mim sabe que estou usando o Life Quest.</span>
+          </label>
+        )}
       </div>
       {state?.error && <p className="err" role="alert">{state.error}</p>}
       <button className="btn" disabled={pending}>Continuar</button>
@@ -79,7 +100,7 @@ export function HeroStep({ suggestedName }: { suggestedName: string }) {
   const router = useRouter();
   const set = (p: Partial<HeroChoice>) => setH((x) => ({ ...x, ...p }));
   const pickModel = (m: HeroModel) => set({ model: m, hair: HAIRS[m][0]![0], beard: m === "f" ? null : h.beard });
-  const save = () => start(async () => { const r = await A.saveHero(h); if (r?.error) setErr(r.error); else router.refresh(); });
+  const save = () => start(() => guarded(() => A.saveHero(h), setErr, () => router.refresh()));
   return (
     <>
       <span className="kicker">Etapa 2 · Personagem</span>
@@ -149,7 +170,14 @@ export function WheelStep({ initial }: { initial: readonly (number | null)[] | n
     const after = next.findIndex((x, k) => x === null && k > i), first = next.findIndex((x) => x === null);
     setSel(after >= 0 ? after : first >= 0 ? first : i);
   };
-  const onPointer = (e: React.PointerEvent) => {
+  /* a score is a tap, not a drag: on phones a swipe that starts on the wheel scrolls the page (touch-action: pan-y)
+     and the browser cancels the pointer, so no score is set by accident */
+  const down = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onDown = (e: React.PointerEvent) => { down.current = { x: e.clientX, y: e.clientY, t: e.timeStamp }; };
+  const onUp = (e: React.PointerEvent) => {
+    const d = down.current;
+    down.current = null;
+    if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || e.timeStamp - d.t > 800) return;
     const b = svg.current!.getBoundingClientRect();
     const k = 340 / b.width;
     const hit = wheelHit((e.clientX - b.left) * k - CX, (e.clientY - b.top) * k - CX, R0, R);
@@ -166,12 +194,11 @@ export function WheelStep({ initial }: { initial: readonly (number | null)[] | n
   };
   const m = MICROS[sel]!;
   const v = scores[sel] ?? null;
-  const finish = () => start(async () => {
+  const finish = () => start(() => guarded(async () => {
     clearTimeout(timer.current);
-    await A.saveWheel(scores);
-    const r = await A.finishWheel();
-    if (r?.error) setErr(r.error); else router.refresh();
-  });
+    const saved = await A.saveWheel(scores);
+    return saved?.error ? saved : A.finishWheel();
+  }, setErr, () => router.refresh()));
 
   return (
     <>
@@ -182,7 +209,7 @@ export function WheelStep({ initial }: { initial: readonly (number | null)[] | n
         <div className="bar" style={{ flex: 1 }}><i style={{ ["--p" as string]: `${(filled / MICRO_COUNT) * 100}%` }} /></div>
         <b className="small" style={{ color: "#fff" }}>{filled} de {MICRO_COUNT}</b>
       </div>
-      <svg ref={svg} className="wheel" viewBox="0 0 340 340" role="application" tabIndex={0} aria-label="Roda de Equilíbrio. Setas mudam a área; números de 0 a 9 dão a nota, + e − ajustam até 10." onPointerDown={onPointer} onKeyDown={onKey}>
+      <svg ref={svg} className="wheel" viewBox="0 0 340 340" role="application" tabIndex={0} aria-label="Roda de Equilíbrio. Setas mudam a área; números de 0 a 9 dão a nota, + e − ajustam até 10." onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { down.current = null; }} onKeyDown={onKey}>
         {MICROS.map((mm, i) => (
           <g key={mm.key}>
             <path d={arcPath(i, R0, R)} fill={axisColor(i)} fillOpacity={0.14} stroke="#070a16" strokeWidth={1} />
@@ -217,6 +244,7 @@ export function ImportanceStep({ scores }: { scores: number[] }) {
   const [marks, setMarks] = useState<string[]>([]);
   const [pending, start] = useTransition();
   const router = useRouter();
+  const [err, setErr] = useState<string>();
   const toggle = (k: string) => setMarks((m) => (m.includes(k) ? m.filter((x) => x !== k) : m.length >= MAX_IMPORTANCE_MARKS ? m : [...m, k]));
   return (
     <>
@@ -237,7 +265,8 @@ export function ImportanceStep({ scores }: { scores: number[] }) {
           </div>
         ))}
       </div>
-      <button className="btn" disabled={pending} onClick={() => start(async () => { await A.saveImportance(marks); router.refresh(); })}>{marks.length ? "Continuar" : "Nenhuma se destaca, continuar"}</button>
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="btn" disabled={pending} onClick={() => start(() => guarded(() => A.saveImportance(marks), setErr, () => router.refresh()))}>{marks.length ? "Continuar" : "Nenhuma se destaca, continuar"}</button>
     </>
   );
 }
@@ -245,6 +274,7 @@ export function ImportanceStep({ scores }: { scores: number[] }) {
 /* ---------------------------------------------------------------- 6. readiness */
 export function ReadinessStep() {
   const [pending, start] = useTransition();
+  const [err, setErr] = useState<string>();
   const router = useRouter();
   return (
     <>
@@ -252,11 +282,12 @@ export function ReadinessStep() {
       <h2>Qual frase te descreve <em>melhor agora?</em></h2>
       <div className="stack">
         {READINESS_KEYS.map((k: Readiness) => (
-          <button key={k} type="button" className="area" disabled={pending} onClick={() => start(async () => { await A.saveReadiness(k); router.refresh(); })}>
+          <button key={k} type="button" className="area" disabled={pending} onClick={() => start(() => guarded(() => A.saveReadiness(k), setErr, () => router.refresh()))}>
             <span>“{READINESS[k].says}”</span><b>{READINESS[k].label}</b>
           </button>
         ))}
       </div>
+      {err && <p className="err" role="alert">{err}</p>}
       <p className="small">Isso muda o ritmo do app: quem está explorando não recebe cobrança; quem já começou recebe mais desafio. Você pode mudar depois.</p>
     </>
   );
@@ -271,11 +302,25 @@ export function DiscoveryStep() {
   const router = useRouter();
   useEffect(() => { A.discoveryState().then(setView).catch(() => setErr("Não foi possível carregar a pergunta. Recarregue a página.")); }, []);
   if (!view) return <p className="small" role="status">{err ?? "Preparando a primeira pergunta…"}</p>;
-  if (view.done) return <DiscoveryDone quotes={view.quotes} onNext={() => router.refresh()} />;
+  if (view.done) return <DiscoveryDone quotes={view.quotes} safety={view.safety} onNext={() => router.refresh()} />;
+  const fail = () => setErr("Algo falhou do nosso lado. Sua resposta não se perdeu: tente de novo em instantes.");
+  if (view.paused) {
+    return (
+      <>
+        <SafetyPanel level="crise" />
+        <p className="small">Quando quiser, as perguntas continuam de onde pararam. Nada do que você escreveu aqui vira parte do seu plano.</p>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="btn" disabled={pending} onClick={() => start(async () => { try { setView(await A.resumeAfterSafety()); setErr(undefined); } catch { fail(); } })}>Estou em segurança e quero continuar</button>
+        <Link className="btn ghost" href="/ajuda">Ver onde buscar ajuda</Link>
+      </>
+    );
+  }
   const send = () => start(async () => {
-    const r = await A.answerDiscovery(view.position, answer);
-    if ("error" in r) { setErr(r.error); return; }
-    setErr(undefined); setAnswer(""); setView(r);
+    try {
+      const r = await A.answerDiscovery(view.position, answer);
+      if ("error" in r) { setErr(r.error); return; }
+      setErr(undefined); setAnswer(""); setView(r);
+    } catch { fail(); }
   });
   return (
     <>
@@ -298,14 +343,15 @@ export function DiscoveryStep() {
       )}
       {err && <p className="err" role="alert">{err}</p>}
       <button className="btn" disabled={pending || !answer.trim()} onClick={send}>{pending ? "Pensando…" : "Responder"}</button>
-      <button className="btn ghost" disabled={pending} onClick={() => start(async () => { const r = await A.finishDiscoveryEarly(); if (r?.error) setErr(r.error); else router.refresh(); })}>Parar por aqui</button>
+      <button className="btn ghost" disabled={pending} onClick={() => start(async () => { try { const r = await A.finishDiscoveryEarly(); if (r?.error) setErr(r.error); else router.refresh(); } catch { fail(); } })}>Parar por aqui</button>
     </>
   );
 }
 
-function DiscoveryDone({ quotes, onNext }: { quotes: string[]; onNext: () => void }) {
+function DiscoveryDone({ quotes, safety, onNext }: { quotes: string[]; safety: "ok" | "apoio" | "crise"; onNext: () => void }) {
   return (
     <>
+      {safety !== "ok" && <SafetyPanel level={safety} />}
       <h2>Rodada de perguntas <em>concluída</em></h2>
       {quotes.length > 0 && <div className="quote">{quotes.map((q) => <q key={q}>{q}</q>)}</div>}
       <button className="btn" onClick={onNext}>Ver meu retrato</button>
@@ -316,9 +362,9 @@ function DiscoveryDone({ quotes, onNext }: { quotes: string[]; onNext: () => voi
 function SafetyPanel({ level }: { level: "apoio" | "crise" }) {
   return (
     <div className="help" role="alert">
-      <b>{level === "crise" ? "O que você escreveu importa. Você não precisa passar por isso sozinho." : "Parece que está pesado. Conversar com alguém pode ajudar."}</b>
+      <b>{level === "crise" ? "O que você escreveu importa. Você não precisa passar por isso sem ninguém." : "Parece que está pesado. Conversar com alguém pode ajudar."}</b>
       <ul>{HELP_RESOURCES.map((r) => <li key={r.name}>{r.name}: {r.contact}</li>)}</ul>
-      <p className="small">{level === "crise" ? "O jogo fica em pausa. Você pode continuar as perguntas quando quiser, ou parar aqui." : "Você pode seguir com as perguntas ou parar quando quiser."} <Link href="/ajuda">Mais ajuda</Link></p>
+      <p className="small">{level === "crise" ? "O jogo e as perguntas ficam em pausa até você decidir continuar." : "Você pode seguir com as perguntas ou parar quando quiser."} <Link href="/ajuda">Mais ajuda</Link></p>
     </div>
   );
 }

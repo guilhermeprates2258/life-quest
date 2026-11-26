@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/auth/session";
+import { ClearLocal } from "@/components/ClearLocal";
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ apagado?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ apagado?: string; saiu?: string }> }) {
   if (await currentUser()) redirect("/jornada");
-  const { apagado } = await searchParams;
+  const { apagado, saiu } = await searchParams;
   return (
     <main className="shell">
+      {(apagado || saiu) && <ClearLocal />}
       <div className="grow" />
       <p className="kicker center">Sua vida é a aventura</p>
       <h1 className="center" style={{ fontSize: "clamp(40px, 12vw, 56px)", letterSpacing: ".04em" }}>LIFE QUEST</h1>

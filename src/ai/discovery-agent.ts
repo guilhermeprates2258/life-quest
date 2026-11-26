@@ -4,7 +4,7 @@
    deterministic question is used, so the flow never blocks. */
 import { z } from "zod";
 import { filterByEvidence } from "@/domain/evidence";
-import { DISCOVERY_STEPS, fallbackFollowUp, fallbackQuestion, nextAction, type DiscoveryStep, type Turn } from "@/domain/discovery";
+import { DISCOVERY_STEPS, fallbackFollowUp, fallbackQuestion, nextAction, type DiscoveryStep, type NextAction, type Turn } from "@/domain/discovery";
 import { screen, stricter, type SafetyLevel } from "@/domain/safety";
 import { gapAnchor, type Scores } from "@/domain/wheel";
 import { MICROS, isMicroKey } from "@/domain/taxonomy";
@@ -89,18 +89,26 @@ export interface TurnResult {
 
 /** Runs one step: given the turns so far (the last one just answered), returns the next question and the signals. */
 export async function discoveryTurn(provider: LlmProvider | null, scores: Scores, importance: readonly string[], turns: readonly Turn[]): Promise<TurnResult> {
-  const answers = turns.map((t) => t.answer).filter((a): a is string => Boolean(a));
-  const last = answers[answers.length - 1] ?? "";
+  const answered = turns.map((t) => t.answer).filter((a): a is string => Boolean(a));
+  const last = answered[answered.length - 1] ?? "";
   const ruleSafety = last ? screen(last) : "ok";
+  /* quotes may come only from answers that did not trigger the clinical route, now or on any earlier turn */
+  const answers = answered.filter((a) => screen(a) !== "crise");
 
   let out: DiscoveryOutput | null = null;
   const probe = nextAction(turns, false);
   if (provider && probe.kind === "ask") {
-    out = await provider.structured("registrar_turno", DiscoveryOutput, systemPrompt(scores, importance), userPrompt(turns, { step: probe.step, followUp: false })).catch(() => null);
+    out = await provider.structured("registrar_turno", DiscoveryOutput, systemPrompt(scores, importance), userPrompt(turns, { step: probe.step, followUp: false })).catch((e: unknown) => {
+      /* never log the person's text; only that the model failed and the rules took over */
+      console.warn("[discovery] model unavailable, using rules:", e instanceof Error ? e.name : "error");
+      return null;
+    });
   }
-  const vague = last.trim().length > 0 && (last.trim().split(/\s+/).length < 4 || /^n[aã]o sei\b/i.test(last.trim()));
-  const action = nextAction(turns, out ? out.wantsFollowUp : vague);
+  const dontKnow = /^n[aã]o sei\b/i.test(last.trim());
+  const vague = last.trim().length > 0 && (last.trim().split(/\s+/).length < 4 || dontKnow);
   const safety = stricter(ruleSafety, out?.safety ?? "ok");
+  /* the clinical route stops the scripted questions: the person sees help, and continues only if and when she chooses */
+  const action: NextAction = safety === "crise" ? { kind: "done", reason: "pausa" } : nextAction(turns, out ? out.wantsFollowUp : vague);
 
   /* without the model, the code keeps the person's own words as the signal (still a literal quote, never a summary);
      nothing from an answer that triggered the clinical route is kept as an insight */
@@ -113,8 +121,7 @@ export async function discoveryTurn(provider: LlmProvider | null, scores: Scores
   if (action.kind === "ask") {
     const modelAskedSameKind = out && probe.kind === "ask" && action.step === probe.step && !action.followUp;
     if (modelAskedSameKind) question = out!.question;
-    else if (action.followUp && out?.wantsFollowUp) question = fallbackFollowUp(action.step);
-    else question = action.followUp ? fallbackFollowUp(action.step) : fallbackQuestion(action.step, scores, importance);
+    else question = action.followUp ? fallbackFollowUp(action.step, dontKnow) : fallbackQuestion(action.step, scores, importance);
     /* the first question is always the anchored one built by code: it must cite the person's real numbers */
     if (action.step === "lacuna" && !action.followUp) question = fallbackQuestion("lacuna", scores, importance);
   }

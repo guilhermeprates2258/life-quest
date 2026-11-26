@@ -23,19 +23,3 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/* A small fixed-window limiter for sign-in and sign-up attempts, per key (email or IP). In-memory, so it protects one
-   server instance; a shared store is listed in the known limitations for multi-instance deployments. */
-const hits = new Map<string, { count: number; until: number }>();
-export function rateLimited(key: string, limit = 8, windowMs = 15 * 60_000, now = Date.now()): boolean {
-  const h = hits.get(key);
-  if (!h || h.until < now) {
-    hits.set(key, { count: 1, until: now + windowMs });
-    return false;
-  }
-  h.count++;
-  return h.count > limit;
-}
-
-export function resetRateLimit(key: string) {
-  hits.delete(key);
-}

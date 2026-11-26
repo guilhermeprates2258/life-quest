@@ -1,5 +1,5 @@
 import "server-only";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db/client";
@@ -10,12 +10,11 @@ export async function startSession(userId: string) {
   const token = newToken();
   await createSession(db(), userId, hashToken(token), sessionExpiry());
   const jar = await cookies();
-  const host = (await headers()).get("host") ?? "";
-  /* Secure everywhere except plain-http localhost, where browsers would drop a Secure cookie during local testing */
-  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+  /* Secure in every deployment; only a local `next start` over plain http (LQ_INSECURE_COOKIE=1) goes without it,
+     decided by configuration, never by a request header */
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: !local,
+    secure: process.env.LQ_INSECURE_COOKIE !== "1",
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_DAYS * 86_400,

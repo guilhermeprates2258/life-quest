@@ -15,7 +15,7 @@ export default async function Page() {
       <p className="small">{u.email}</p>
       <div className="panel stack">
         <span className="kicker">Seus dados</span>
-        <p className="lead">Só você vê suas respostas, sua roda e o que a IA guardou. Você pode baixar tudo num arquivo.</p>
+        <p className="lead">Nenhuma outra pessoa vê suas respostas, sua roda e o que foi guardado. As respostas da rodada de perguntas passam por um serviço de IA (Anthropic) só para formular a próxima pergunta. Você pode baixar tudo num arquivo.</p>
         <a className="btn ghost" href="/conta/exportar" download>Baixar meus dados (JSON)</a>
       </div>
       <div className="panel stack">

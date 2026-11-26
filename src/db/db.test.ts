@@ -70,7 +70,12 @@ d("database guarantees", () => {
     await repo.saveWheel(db, a, Array(24).fill(6), true);
     expect((await repo.latestWheel(db, a))!.id).toBe(draft!.id); // the draft was completed, not duplicated
     await repo.saveWheel(db, a, Array(24).fill(7), true);
-    expect((await repo.latestWheel(db, a))!.id).not.toBe(draft!.id); // a later wheel is history
+    expect((await repo.latestWheel(db, a))!.id).toBe(draft!.id); // adjusting before confirming edits the same row (audit M3)
+    expect((await repo.onboardingSnapshot(db, a)).wheelComplete).toBe(false); // complete, but not confirmed yet
+    expect(await repo.finalizeWheel(db, a)).toBe(true);
+    expect((await repo.onboardingSnapshot(db, a)).wheelComplete).toBe(true);
+    await repo.saveWheel(db, a, Array(24).fill(8), true);
+    expect((await repo.latestWheel(db, a))!.id).not.toBe(draft!.id); // after confirming, a new wheel is history
     await repo.saveImportance(db, a, []);
     s = await repo.onboardingSnapshot(db, a);
     expect(s.importance).toEqual([]); // "none marked" is an answer
@@ -80,6 +85,7 @@ d("database guarantees", () => {
     const a = await user();
     await pgFails(repo.saveWheel(db, a, Array(23).fill(5), true));
     await pgFails(repo.saveWheel(db, a, [...Array(23).fill(5), 11], true));
+    await pgFails(repo.saveWheel(db, a, [...Array(23).fill(5), null], true)); // "complete" with a blank area
   });
 
   it("R4.3: two scheduled activities of the same person can never overlap", async () => {

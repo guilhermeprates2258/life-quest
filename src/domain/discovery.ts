@@ -24,7 +24,7 @@ export interface Turn {
   answer: string | null;
 }
 
-export type NextAction = { kind: "ask"; step: DiscoveryStep; index: number; followUp: boolean } | { kind: "done"; reason: "completo" | "limite_de_turnos" };
+export type NextAction = { kind: "ask"; step: DiscoveryStep; index: number; followUp: boolean } | { kind: "done"; reason: "completo" | "limite_de_turnos" | "pausa" };
 
 /** Decides the next question. `wantsFollowUp` is the AI's judgement on the last answer (vague, or "não sei"). */
 export function nextAction(turns: readonly Turn[], wantsFollowUp = false): NextAction {
@@ -68,10 +68,10 @@ export function fallbackQuestion(step: DiscoveryStep, scores: Scores, importantK
   }
 }
 
-export function fallbackFollowUp(step: DiscoveryStep): string {
-  return step === "lacuna"
-    ? "Pode me dar um exemplo da última semana em que isso apareceu?"
-    : "Tudo bem não saber. Pensando só nesta semana, o que vem primeiro à cabeça?";
+/** Follow-up when the last answer was "não sei" (ask something smaller) or just short (ask for one example). */
+export function fallbackFollowUp(step: DiscoveryStep, dontKnow = false): string {
+  if (dontKnow) return "Tudo bem não saber. Pensando só nesta semana, o que vem primeiro à cabeça?";
+  return step === "lacuna" ? "Pode me dar um exemplo da última semana em que isso apareceu?" : "Pode me contar um pouco mais, com um exemplo?";
 }
 
 /** Counter text shown to the person: follow-ups don't advance the number. */
