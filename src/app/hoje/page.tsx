@@ -53,7 +53,7 @@ export default async function Page() {
           <span>Nível <b className="xp">{lp.level}</b></span>
           <span className="small">{xp} XP · {WORLDS[pos.world]?.name}, ponto {pos.node} de 8</span>
         </div>
-        <div className="bar" aria-label={`Progresso no nível: ${lp.into} de ${lp.span} XP`}><i style={{ ["--p" as string]: `${(lp.into / lp.span) * 100}%` }} /></div>
+        <div className="bar" role="progressbar" aria-label="Progresso no nível" aria-valuemin={0} aria-valuemax={lp.span} aria-valuenow={lp.into} aria-valuetext={`${lp.into} de ${lp.span} XP`}><i style={{ ["--p" as string]: `${(lp.into / lp.span) * 100}%` }} /></div>
         <p className="small">Esta semana: {week.done} de {week.planned} atividades. Consistência semanal conta mais que sequência: um dia de pausa por semana não quebra nada.</p>
       </div>
       {paused && (

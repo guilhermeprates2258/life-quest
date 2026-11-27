@@ -23,12 +23,21 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
         ctx = await b.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True, timezone_id=early_morning_tz())
+        await ctx.add_init_script(path="node_modules/axe-core/axe.min.js")
         pg = await ctx.new_page()
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         csp = []
         pg.on("console", lambda m: csp.append(m.text) if "Content Security Policy" in m.text else None)
-        shot = lambda n: pg.screenshot(path=f"{OUT}/{n}.png", full_page=True)
+        a11y = {}
+        async def shot(n):
+            await pg.screenshot(path=f"{OUT}/{n}.png", full_page=True)
+            if n.startswith("13-jogo") or n.startswith("debug"): return  # the game canvas is audited separately
+            # axe-core (WCAG 2 A/AA), injected through the DevTools protocol, so the page's CSP stays on
+            v = await pg.evaluate("""async () => { if (!window.axe) return null;
+              const r = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] });
+              return r.violations.filter(x => x.impact === 'serious' || x.impact === 'critical').map(x => x.id + ' (' + x.nodes.length + ')'); }""")
+            if v: a11y[n] = v
 
         r = await pg.goto(BASE + "/jogo")
         check("game requires sign-in", "/entrar" in pg.url)
@@ -202,6 +211,13 @@ async def main():
         check("deleted account can no longer sign in", True)
         check("no uncaught page errors", not errors, "; ".join(errors[:3]))
         check("no Content-Security-Policy violations", not csp, "; ".join(csp[:3]))
+        check("no serious or critical WCAG 2 AA issues on any screen", not a11y, json.dumps(a11y, ensure_ascii=False)[:600])
+        # performance on a phone-sized first visit (local server; network cost is the transferred bytes)
+        p2 = await ctx.new_page(); await p2.goto(BASE + "/", wait_until="load")
+        perf = await p2.evaluate("""() => { const n = performance.getEntriesByType('navigation')[0];
+          const js = performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script').reduce((s, r) => s + (r.transferSize || r.encodedBodySize || 0), 0);
+          return { load: Math.round(n.loadEventEnd), js: Math.round(js / 1024) }; }""")
+        check("landing loads fast with a small script budget", perf["load"] < 2000 and perf["js"] < 350, f"{perf['load']} ms, {perf['js']} KB JS")
         await b.close()
     failed = [c for c in checks if not c[1]]
     print(f"\n{len(checks) - len(failed)}/{len(checks)} checks passed")

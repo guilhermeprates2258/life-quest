@@ -59,6 +59,8 @@ describe("routine", () => {
     expect(validateRoutine({ ...routine, sleepEnd: "25:00" })).toMatchObject({ ok: false, field: "sleep" });
     expect(validateRoutine({ ...routine, workHours: 15, studyHours: 6 })).toMatchObject({ ok: false, field: "hours" });
     expect(validateRoutine({ ...routine, stress: "x" })).toMatchObject({ ok: false, field: "stress" });
+    /* overloaded persona: 8 h sleep + 10 work + 2 commute + 4 care = no free time; blocked at the routine, not later */
+    expect(validateRoutine({ ...routine, workHours: 10, commuteHours: 2, careHours: 4 })).toMatchObject({ ok: false, field: "hours", message: expect.stringMatching(/abrir espaço/) });
   });
   it("weekly hours = daily ceiling × 7 (6 h free × 0.5 × 0.8 = 144 min/day)", () => {
     expect(weeklyHours(routine)).toBeCloseTo((144 * 7) / 60);

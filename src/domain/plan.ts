@@ -114,6 +114,8 @@ export function validateRoutine(input: unknown): Check<{ routine: Routine }> {
   const c = capacity(routine);
   if (c.sleepH < 3 || c.sleepH > 14) return fail("sleep", "Confira os horários de sono (entre 3 e 14 horas).");
   if (c.committedH > 24) return fail("hours", "A soma passa de 24 horas. Confira os números.");
+  /* with no room for even one 15-minute step the week could never be confirmed; say so now, not at the last step */
+  if (c.ceilingMin < 15) return fail("hours", "Com essa rotina não sobra tempo para o plano. Se os números estão certos, o primeiro passo é abrir espaço: reduza uma das horas, nem que seja meia hora.");
   return { ok: true, routine };
 }
 
