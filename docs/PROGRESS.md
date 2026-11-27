@@ -4,9 +4,9 @@ Persistent record so work can resume in any session. Newest entry first.
 
 ## Current state
 
-- **Phase:** 4 — Cycle 1 (foundation) done; Cycle 2 (independent audit) next.
-- **Branch:** `app-foundation` (PR into `main`).
-- **Next exact action:** see the last entry's "Next".
+- **Phase:** 7 — consolidation done (`docs/product/FINAL-REPORT.md`, deliverables B–H). Cycles 1–3 complete.
+- **Branch:** `app-foundation` (PR #2 into `main`).
+- **Next exact action:** deploy (needs the owner's Vercel and Postgres accounts), then roadmap item 2 (milestones and the double gate).
 
 ## How to run it locally
 
@@ -15,14 +15,24 @@ Persistent record so work can resume in any session. Newest entry first.
 npm ci
 DATABASE_URL=postgres://lifequest:lifequest@localhost:5432/lifequest npm run db:migrate
 npm run build
-DATABASE_URL=postgres://lifequest:lifequest@localhost:5432/lifequest npm start   # http://localhost:3000
+LQ_INSECURE_COOKIE=1 DATABASE_URL=postgres://lifequest:lifequest@localhost:5432/lifequest npm start   # http://localhost:3000 (plain http only locally)
 # checks
 npm run typecheck && npm run lint
 TEST_DATABASE_URL=postgres://lifequest:lifequest@localhost:5432/lifequest_test npm test
-python3 e2e/onboarding.py   # needs the server above running
+python3 e2e/onboarding.py && python3 e2e/personas.py   # need the server above running
 ```
 
 Without `ANTHROPIC_API_KEY` the Discovery runs on the deterministic rules (questions from the code, signals from literal quotes). With it, the model proposes and the code validates.
+
+## 2026-11-26 — Cycle 3 (excellence) and consolidation
+
+Done: persona walks (`e2e/personas.py`: teen with adult awareness, explorer with "não sei" and keyboard-only wheel, overloaded routine stopped early); axe-core WCAG 2 A/AA on every screen; performance budget; HSTS/COOP; help numbers checked against official sources; the game now receives the real level, XP (coins, announced once) and the real week for the horde defence (D8); fonts self-hosted (no third-party requests); e2e job in CI. Final report with deliverables B–H.
+
+Verified: 101 Vitest tests; e2e 37/37; personas 9/9; 0 production dependency vulnerabilities.
+
+## 2026-11-26 — Cycle 2 (independent audit) and the plan
+
+Done: every audit finding fixed or justified (`docs/product/AUDIT-CYCLE2.md`); Life Vision, focus/guard, routine, 1-year goals with price, weekly plan and `/hoje` check-in with the XP ledger.
 
 ## 2026-11-26 — Cycle 1 (foundation)
 

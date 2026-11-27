@@ -1,5 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+/* fonts are served from this site (no request to Google: better privacy and a strict CSP); latin covers Portuguese */
+import "@fontsource/pixelify-sans/latin-400.css";
+import "@fontsource/pixelify-sans/latin-600.css";
+import "@fontsource/pixelify-sans/latin-700.css";
+import "@fontsource/silkscreen/latin-400.css";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,12 +22,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await headers();
   return (
     <html lang="pt-BR">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Silkscreen&family=Inter:wght@400;500;600&display=swap" />
-      </head>
       <body>{children}</body>
     </html>
   );

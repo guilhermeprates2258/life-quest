@@ -34,10 +34,18 @@ export async function GET(req: Request) {
     ratings: [],
     answers: [],
   };
+  /* swap the prototype's Google Fonts links for the same fonts served by this site */
+  const face = (family: string, file: string, weight: number) => `@font-face{font-family:"${family}";font-style:normal;font-display:swap;font-weight:${weight};src:url(/fontes/${file}) format("woff2")}`;
+  const fonts = `<style>${[
+    face("Silkscreen", "silkscreen-latin-400-normal.woff2", 400), face("Silkscreen", "silkscreen-latin-700-normal.woff2", 700),
+    face("Pixelify Sans", "pixelify-sans-latin-400-normal.woff2", 400), face("Pixelify Sans", "pixelify-sans-latin-600-normal.woff2", 600), face("Pixelify Sans", "pixelify-sans-latin-700-normal.woff2", 700),
+    face("Inter", "inter-latin-400-normal.woff2", 400), face("Inter", "inter-latin-500-normal.woff2", 500), face("Inter", "inter-latin-600-normal.woff2", 600),
+  ].join("")}</style>`;
+  const page = html.replace(/<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>\s*/g, "");
   const life = await gameLife(db(), u.userId, (await planSnapshot(db(), u.userId)).timezone);
   const lifeJson = JSON.stringify({ ...life, level: levelFor(life.xp) }).replace(/</g, "\\u003c");
   const boot = `<script>window.LQ_LIFE=${lifeJson};try{localStorage.setItem('lq.onboarding.v2',${JSON.stringify(JSON.stringify(profile)).replace(/</g, "\\u003c")})}catch(e){}</script>`;
   /* the prototype page is a body fragment (it was authored for the artifact viewer); give it a full document */
-  const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>${boot}</head><body>${html}</body></html>`;
+  const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>${fonts}${boot}</head><body>${page}</body></html>`;
   return new Response(doc, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-security-policy": gameCsp(doc) } });
 }

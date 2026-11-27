@@ -28,6 +28,8 @@ async def main():
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         csp = []
+        external = set()
+        pg.on("request", lambda r: external.add(r.url.split("?")[0]) if not r.url.startswith((BASE, "data:", "blob:")) else None)
         pg.on("console", lambda m: csp.append(m.text) if "Content Security Policy" in m.text else None)
         a11y = {}
         async def shot(n):
@@ -199,6 +201,8 @@ async def main():
         feed = await pg.evaluate("() => G.log.map(e => e.msg).join(' | ')")
         coins = await pg.evaluate("() => G.coins")
         check("the world shows the real level and pays what real check-ins earned", "vida real avançou" in feed and coins > 60, f"coins {coins}")
+        wk = await pg.evaluate("() => [G.week.done, G.week.planned, document.getElementById('done').disabled]")
+        check("the week's defence in the game is the real week (not a slider)", wk[0] == 2 and wk[1] >= 3 and wk[2] is True, str(wk))
         await pg.reload(); await pg.wait_for_function("() => typeof G !== 'undefined' && G.log && G.log.length > 0 && !document.getElementById('lifeLv')?.hidden", timeout=60000)
         feed2 = await pg.evaluate("() => G.log.map(e => e.msg).join(' | ')")
         check("what was already announced is not paid twice", "vida real avançou" not in feed2)
@@ -218,6 +222,7 @@ async def main():
         check("deleted account can no longer sign in", True)
         check("no uncaught page errors", not errors, "; ".join(errors[:3]))
         check("no Content-Security-Policy violations", not csp, "; ".join(csp[:3]))
+        check("no request leaves the site (no third-party fonts, scripts or trackers)", not external, ", ".join(sorted(external))[:300])
         check("no serious or critical WCAG 2 AA issues on any screen", not a11y, json.dumps(a11y, ensure_ascii=False)[:600])
         # performance on a phone-sized first visit (local server; network cost is the transferred bytes)
         p2 = await ctx.new_page(); await p2.goto(BASE + "/", wait_until="load")

@@ -3,8 +3,6 @@
    because React style attributes and the game's canvas UI use them; scripts never do. */
 import { createHash } from "node:crypto";
 
-const FONTS_CSS = "https://fonts.googleapis.com";
-const FONTS_FILES = "https://fonts.gstatic.com";
 
 function join(directives: Record<string, string>): string {
   return Object.entries(directives)
@@ -14,8 +12,8 @@ function join(directives: Record<string, string>): string {
 
 const BASE = {
   "default-src": "'self'",
-  "style-src": `'self' 'unsafe-inline' ${FONTS_CSS}`,
-  "font-src": `'self' ${FONTS_FILES}`,
+  "style-src": "'self' 'unsafe-inline'",
+  "font-src": "'self'",
   "img-src": "'self' data: blob:",
   "connect-src": "'self'",
   "object-src": "'none'",
