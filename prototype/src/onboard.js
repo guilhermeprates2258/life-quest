@@ -367,3 +367,22 @@ function onbSplashArt() {
   if (ONB.atlas) { const sp = lookSpec(Object.assign({}, ONB_GEAR, ONB.data.spec)), hf = heroFrame({ anim: 'idle', face: -Math.PI / 2 - 0.3 }, ONB.t, sp.model); drawHeroScaled(buf, W, H, heroPixels(sp), hf.f, hf.abs ? false : faceLeft(-Math.PI / 2 - 0.3), W >> 1, H - 8, 2); }
   ctx.putImageData(c._img, 0, 0);
 }
+
+/* ---------------------------------------------------------------- real life → world (set by the app's /jogo route)
+   The world moves only when life moves: coins come from the XP earned in real check-ins, the level is the real
+   level, and what was earned since the last visit is announced. Without the app (the standalone prototype) nothing
+   changes. */
+function lifeApply() {
+  const L = window.LQ_LIFE;
+  if (!L || typeof L.level !== 'number') return;
+  G.coins = 60 + Math.floor(L.xp / 2);
+  const pill = $('lifeLv');
+  if (pill) { pill.hidden = false; $('lifeLvN').textContent = String(L.level); }
+  if (L.gainedXp > 0) {
+    const c = Math.floor(L.gainedXp / 2);
+    log('Sua vida real avançou: +' + L.gainedXp + ' XP desde a última visita (+' + c + ' moedas).', 'win');
+    toast('Vida real: +' + L.gainedXp + ' XP · +' + c + ' moedas');
+  } else if (L.weekPlanned > 0) {
+    log('Esta semana: ' + L.weekDone + ' de ' + L.weekPlanned + ' passos da vida real. O mundo anda quando você anda.', 'sys');
+  }
+}

@@ -47,6 +47,8 @@ export const profiles = pgTable(
     /** IANA zone used to turn the weekly plan into real times; taken from the browser at the routine step */
     timezone: text("timezone").notNull().default("America/Sao_Paulo"),
     planConfirmedAt: timestamp("plan_confirmed_at", { withTimezone: true }),
+    /** total XP already shown in the game: the next visit announces only what was earned since */
+    gameXpSeen: integer("game_xp_seen").notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

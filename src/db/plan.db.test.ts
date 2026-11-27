@@ -34,7 +34,7 @@ d("plan and check-in", () => {
   });
   afterAll(async () => pool?.end());
   beforeEach(async () => {
-    await db.execute(sql`TRUNCATE users CASCADE`);
+    await db.execute(sql`TRUNCATE users, rate_limits CASCADE`);
   });
 
   const user = async (email = "a@x.com") => (await repo.createUser(db, email, "scrypt$hash"))!;
@@ -119,6 +119,15 @@ d("plan and check-in", () => {
     await plan.confirmPlan(db, a, [future("2030-01-01"), future("2030-01-02")]);
     const statuses = (await db.select().from(schema.activityInstances)).map((i) => i.status).sort();
     expect(statuses).toEqual(["cancelled", "scheduled", "scheduled"]);
+  });
+
+  it("the game is paid only for XP earned since the last visit", async () => {
+    const a = await user();
+    await db.insert(schema.xpLedger).values({ userId: a, amount: 40, reason: "atividade" });
+    expect(await plan.gameLife(db, a, TZ)).toMatchObject({ xp: 40, gainedXp: 40 });
+    expect(await plan.gameLife(db, a, TZ)).toMatchObject({ xp: 40, gainedXp: 0 });
+    await db.insert(schema.xpLedger).values({ userId: a, amount: 15, reason: "atividade" });
+    expect(await plan.gameLife(db, a, TZ)).toMatchObject({ xp: 55, gainedXp: 15 });
   });
 
   it("the shared rate limiter counts per key within a window and resets after it", async () => {

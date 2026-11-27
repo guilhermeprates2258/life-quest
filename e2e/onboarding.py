@@ -195,6 +195,13 @@ async def main():
         check("the game uses the hero chosen in onboarding", hero == "f/trancas/Guilherme", str(hero))
         onb_hidden = await pg.evaluate("() => document.getElementById('onb')?.hidden")
         check("the game skips its own opening", onb_hidden is True)
+        await pg.wait_for_function("() => !document.getElementById('lifeLv')?.hidden", timeout=60000)
+        feed = await pg.evaluate("() => G.log.map(e => e.msg).join(' | ')")
+        coins = await pg.evaluate("() => G.coins")
+        check("the world shows the real level and pays what real check-ins earned", "vida real avançou" in feed and coins > 60, f"coins {coins}")
+        await pg.reload(); await pg.wait_for_function("() => typeof G !== 'undefined' && G.log && G.log.length > 0 && !document.getElementById('lifeLv')?.hidden", timeout=60000)
+        feed2 = await pg.evaluate("() => G.log.map(e => e.msg).join(' | ')")
+        check("what was already announced is not paid twice", "vida real avançou" not in feed2)
         await shot("13-jogo")
 
         await pg.goto(BASE + "/conta"); await shot("14-conta")

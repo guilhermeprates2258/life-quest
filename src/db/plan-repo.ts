@@ -239,3 +239,15 @@ export async function weekSummary(db: Db, userId: string, tz: string, now = new 
   const rows = await instancesBetween(db, userId, dayRange(addDays(date, -6), tz).from, dayRange(date, tz).to);
   return { planned: rows.length, done: rows.filter((r) => r.status === "done").length };
 }
+
+/** What the game shows: real level and XP, and the XP earned since the last visit (marker moved atomically). */
+export async function gameLife(db: Db, userId: string, tz: string) {
+  const week = await weekSummary(db, userId, tz);
+  return db.transaction(async (tx) => {
+    const [p] = await tx.select({ seen: t.profiles.gameXpSeen }).from(t.profiles).where(eq(t.profiles.userId, userId)).for("update");
+    const xp = await totalXp(tx, userId);
+    const gainedXp = Math.max(0, xp - (p?.seen ?? 0));
+    if (gainedXp > 0) await tx.update(t.profiles).set({ gameXpSeen: xp }).where(eq(t.profiles.userId, userId));
+    return { xp, gainedXp, weekDone: week.done, weekPlanned: week.planned };
+  });
+}

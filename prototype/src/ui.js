@@ -451,6 +451,7 @@ async function boot2() {
   });
   lab.remove();
   log('Bom dia. O herói vai saquear o mercado antes que a horda volte.', 'sys');
+  lifeApply();
   updateWeek(); updateHUD();
   A.last = performance.now();
   requestAnimationFrame(loop);

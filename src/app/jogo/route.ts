@@ -7,6 +7,8 @@ import { db } from "@/db/client";
 import { onboardingSnapshot, safetyPaused } from "@/db/repo";
 import { nextStep } from "@/domain/onboarding";
 import { gameCsp } from "@/security/csp";
+import { gameLife, planSnapshot } from "@/db/plan-repo";
+import { levelFor } from "@/domain/progression";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +34,9 @@ export async function GET(req: Request) {
     ratings: [],
     answers: [],
   };
-  const boot = `<script>try{localStorage.setItem('lq.onboarding.v2',${JSON.stringify(JSON.stringify(profile)).replace(/</g, "\\u003c")})}catch(e){}</script>`;
+  const life = await gameLife(db(), u.userId, (await planSnapshot(db(), u.userId)).timezone);
+  const lifeJson = JSON.stringify({ ...life, level: levelFor(life.xp) }).replace(/</g, "\\u003c");
+  const boot = `<script>window.LQ_LIFE=${lifeJson};try{localStorage.setItem('lq.onboarding.v2',${JSON.stringify(JSON.stringify(profile)).replace(/</g, "\\u003c")})}catch(e){}</script>`;
   /* the prototype page is a body fragment (it was authored for the artifact viewer); give it a full document */
   const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>${boot}</head><body>${html}</body></html>`;
   return new Response(doc, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-security-policy": gameCsp(doc) } });
