@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "game_xp_seen" integer DEFAULT 0 NOT NULL;

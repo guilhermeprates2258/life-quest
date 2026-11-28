@@ -7,17 +7,25 @@ const ONB = {
   data: null,              /* {name, age, spec, ratings[24], answers[]} */
   sel: 0, anim: 'idle', animT: 0, face: 0.35, q: 0,
 };
-const ONB_KEY = 'lq.onboarding.v1';
+const ONB_KEY = 'lq.onboarding.v2';
 const ONB_STEPS = [['who', 'Você'], ['hero', 'Herói'], ['axes', 'Perguntas'], ['done', 'Início']];
 const ONB_GEAR = { body: 'jacket', weapon: 'machete', head: 'headlamp', back: 'backpack', acc: 'watch', legs: 'jeans', gun: null, neck: null };
-/* the Balance Wheel: four axes, six areas each (a first cut; the final list is still being written) */
+/* the Balance Wheel: the official taxonomy (4 axes, 11 dimensions, 24 micro-areas), same as src/domain/taxonomy.ts in the app.
+   Areas are listed clockwise from the top; names are the self-explanatory "display" labels. */
 const AXES = [
-  { id: 'saude', name: 'Saúde', color: '#5fd38a', dark: '#1f4a33', icon: 'potion_s', areas: ['Sono', 'Alimentação', 'Exercício', 'Energia', 'Saúde mental', 'Descanso'] },
-  { id: 'rel', name: 'Relacionamentos', color: '#ff7a9c', dark: '#5a2233', icon: 'honey', areas: ['Família', 'Parceria', 'Amizades', 'Comunidade', 'Comunicação', 'Tempo junto'] },
-  { id: 'pessoal', name: 'Crescimento pessoal', color: '#b48cff', dark: '#36285c', icon: 'herb', areas: ['Propósito', 'Aprendizado', 'Fé e valores', 'Lazer', 'Criatividade', 'Disciplina'] },
-  { id: 'prof', name: 'Crescimento profissional', color: '#ffc457', dark: '#5a4115', icon: 'coin', areas: ['Carreira', 'Finanças', 'Entregas', 'Habilidades', 'Reconhecimento', 'Equilíbrio'] },
+  { id: 'saude', name: 'Saúde', color: '#5fd38a', dark: '#1f4a33', icon: 'potion_s' },
+  { id: 'rel', name: 'Relações', color: '#ff7a9c', dark: '#5a2233', icon: 'honey' },
+  { id: 'pessoal', name: 'Desenv. Pessoal', color: '#b48cff', dark: '#36285c', icon: 'herb' },
+  { id: 'prof', name: 'Desenv. Profissional', color: '#ffc457', dark: '#5a4115', icon: 'coin' },
 ];
-const AREAS = AXES.flatMap((a, ai) => a.areas.map(n => ({ name: n, axis: ai })));
+const AREAS = [
+  [0, 'Espiritualidade individual'], [0, 'Espiritualidade comunitária'],
+  [1, 'Família'], [1, 'Vida amorosa'], [1, 'Amizades'],
+  [1, 'Vida social (conexão)'], [1, 'Comunidade (pertencimento)'], [1, 'Sociedade (contribuição)'],
+  [2, 'Bem-estar e autoestima'], [2, 'Propósito, sentido e coerência'], [2, 'Diversão'], [2, 'Hobbies'], [2, 'Novos interesses'], [2, 'Novas experiências'],
+  [3, 'Fluxo mensal'], [3, 'Reservas e patrimônio'], [3, 'Capacitação técnica'], [3, 'Capacitação comportamental'], [3, 'Energia e motivação'], [3, 'Entregas'],
+  [0, 'Repouso'], [0, 'Pausa e reflexão'], [0, 'Exercícios'], [0, 'Nutrição'],
+].map(([axis, name]) => ({ name, axis }));
 /* sample Discovery questions: the first is built from the person's own wheel, the rest are placeholders */
 const ONB_QS = [
   { kind: 'anchor' },
@@ -358,4 +366,29 @@ function onbSplashArt() {
   for (let y = 0; y < PORTAL.h; y++) for (let x = 0; x < PORTAL.w; x++) { const v = src[y * aw + f * PORTAL.w + x]; if (!v) continue; for (let u = 0; u < s; u++) for (let w = 0; w < s; w++) buf[(oy + y * s + w) * W + ox + x * s + u] = v; }
   if (ONB.atlas) { const sp = lookSpec(Object.assign({}, ONB_GEAR, ONB.data.spec)), hf = heroFrame({ anim: 'idle', face: -Math.PI / 2 - 0.3 }, ONB.t, sp.model); drawHeroScaled(buf, W, H, heroPixels(sp), hf.f, hf.abs ? false : faceLeft(-Math.PI / 2 - 0.3), W >> 1, H - 8, 2); }
   ctx.putImageData(c._img, 0, 0);
+}
+
+/* ---------------------------------------------------------------- real life → world (set by the app's /jogo route)
+   The world moves only when life moves: coins come from the XP earned in real check-ins, the level is the real
+   level, and what was earned since the last visit is announced. Without the app (the standalone prototype) nothing
+   changes. */
+function lifeApply() {
+  const L = window.LQ_LIFE;
+  if (!L || typeof L.level !== 'number') return;
+  G.coins = 60 + Math.floor(L.xp / 2);
+  const pill = $('lifeLv');
+  if (pill) { pill.hidden = false; $('lifeLvN').textContent = String(L.level); }
+  /* the week's defence is the real week: planned and done come from the person's check-ins, not a slider */
+  if (L.weekPlanned > 0) {
+    G.week.planned = L.weekPlanned; G.week.done = Math.min(L.weekDone, L.weekPlanned);
+    const sl = $('done');
+    if (sl) { sl.max = String(G.week.planned); sl.value = String(G.week.done); sl.disabled = true; sl.title = 'Vem dos seus check-ins da vida real'; }
+  }
+  if (L.gainedXp > 0) {
+    const c = Math.floor(L.gainedXp / 2);
+    log('Sua vida real avançou: +' + L.gainedXp + ' XP desde a última visita (+' + c + ' moedas).', 'win');
+    toast('Vida real: +' + L.gainedXp + ' XP · +' + c + ' moedas');
+  } else if (L.weekPlanned > 0) {
+    log('Esta semana: ' + L.weekDone + ' de ' + L.weekPlanned + ' passos da vida real. O mundo anda quando você anda.', 'sys');
+  }
 }

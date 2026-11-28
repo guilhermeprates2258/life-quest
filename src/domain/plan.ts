@@ -1,0 +1,321 @@
+/* From the Discovery to the week: Life Vision, focus and guard line, real routine, 1-year goals with a price, and the
+   weekly plan (methodology: "Como construir a Life Vision", mechanisms 2–4; prototype spec §5–§8).
+   Everything here is a rule the code enforces; the AI may only propose text that then passes these checks. */
+import { AXIS_KEYS, type AxisKey, isMicroKey, microByKey } from "./taxonomy";
+import { MAX_FOCUS, MAX_GUARD } from "./wheel";
+import { capacity, checkGuards, planDay, toMin, type ActivityRequest, type DayPlan, type Period, type Routine, type Stress } from "./capacity";
+import { selfConcordance, viability, type Motives } from "./motivation";
+import type { Difficulty } from "./progression";
+
+type Check<T = object> = ({ ok: true } & T) | { ok: false; field: string; message: string };
+const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
+const fail = (field: string, message: string) => ({ ok: false as const, field, message });
+
+/* ------------------------------------------------------------------ Life Vision */
+export const VISION_LIMITS = { portraitMin: 40, portraitMax: 900, identityMin: 8, identityMax: 200, valueMin: 2, valueMax: 40, total: 1700 } as const;
+/** Approval needs the person to recognise herself (≥ 5 of 7) and to believe it is possible (≥ 5 of 7). */
+export const VISION_APPROVAL_MIN = 5;
+export const IDENTITY_PREFIX: Record<AxisKey, string> = {
+  SAUDE: "Em Saúde, sou alguém que",
+  RELACOES: "Nas Relações, sou alguém que",
+  PESSOAL: "No meu Desenvolvimento Pessoal, sou alguém que",
+  PROFISSIONAL: "No meu Desenvolvimento Profissional, sou alguém que",
+};
+
+export interface VisionDraft {
+  portrait: string;
+  identities: Record<AxisKey, string>;
+  values: string[];
+  feared: string | null;
+  recognition: number;
+  plausibility: number;
+}
+
+export function sentenceCount(text: string): number {
+  return clean(text).split(/(?<=[.!?…])\s+/).filter((s) => /\p{L}/u.test(s)).length;
+}
+
+/** Seven criteria (methodology). "Her words" holds because every field starts from her own answers and she edits it;
+    "vivid", "continuous" and "autonomous" are judged by her through the recognition score. The code checks the rest. */
+export function validateVision(input: unknown): Check<{ vision: VisionDraft }> {
+  const d = (input ?? {}) as Partial<Record<keyof VisionDraft, unknown>>;
+  const portrait = clean(d.portrait);
+  if (portrait.length < VISION_LIMITS.portraitMin) return fail("portrait", "Descreva o dia comum com um pouco mais de detalhe: lugar, hora, pessoas, o que você faz.");
+  if (portrait.length > VISION_LIMITS.portraitMax) return fail("portrait", "Deixe o retrato mais curto: ele precisa caber numa tela.");
+  const n = sentenceCount(portrait);
+  if (n < 2 || n > 8) return fail("portrait", "Use de 2 a 8 frases no retrato.");
+  const ids = (d.identities ?? {}) as Record<string, unknown>;
+  const identities = {} as Record<AxisKey, string>;
+  for (const a of AXIS_KEYS) {
+    const v = clean(ids[a]);
+    if (v.length < VISION_LIMITS.identityMin || v.length > VISION_LIMITS.identityMax) return fail(`identity.${a}`, "Complete a frase de cada eixo (os quatro aparecem na visão).");
+    identities[a] = v;
+  }
+  const values = Array.isArray(d.values) ? d.values.map(clean).filter(Boolean) : [];
+  if (values.length !== 3) return fail("values", "Escreva três valores-bússola.");
+  if (values.some((v) => v.length < VISION_LIMITS.valueMin || v.length > VISION_LIMITS.valueMax)) return fail("values", "Cada valor cabe em poucas palavras.");
+  if (new Set(values.map((v) => v.toLowerCase())).size !== 3) return fail("values", "Os três valores precisam ser diferentes.");
+  const feared = clean(d.feared) || null;
+  if (feared && feared.length > 400) return fail("feared", "Deixe o eu temido em até 400 caracteres.");
+  const total = portrait.length + Object.values(identities).join("").length + values.join("").length;
+  if (total > VISION_LIMITS.total) return fail("portrait", "A visão ficou longa demais para uma tela. Encurte o retrato ou as frases.");
+  const recognition = Number(d.recognition), plausibility = Number(d.plausibility);
+  if (![recognition, plausibility].every((v) => Number.isInteger(v) && v >= 1 && v <= 7)) return fail("recognition", "Responda as duas notas de 1 a 7.");
+  if (recognition < VISION_APPROVAL_MIN) return fail("recognition", "O que está estranho? Reescreva só esse trecho e avalie de novo.");
+  if (plausibility < VISION_APPROVAL_MIN) return fail("plausibility", "Se não parece possível, deixe o retrato mais próximo de hoje e avalie de novo.");
+  return { ok: true, vision: { portrait, identities, values, feared, recognition, plausibility } };
+}
+
+/** Starting material for the Vision Builder, taken only from what the person wrote in the Discovery. */
+export function visionSeed(turns: readonly { step: string; answer: string | null }[]): { portrait: string; values: string[]; feared: string } {
+  const by = (step: string) => turns.filter((t) => t.step === step && t.answer && !/^n[ãa]o sei\.?$/i.test(t.answer.trim())).map((t) => clean(t.answer));
+  const values = by("valores")
+    .join(", ")
+    .split(/[,;]|\be\b/)
+    .map(clean)
+    .filter((v) => v.length >= 3 && v.length <= 40)
+    .slice(0, 3);
+  return { portrait: by("melhor_eu").join(" ").slice(0, VISION_LIMITS.portraitMax), values, feared: by("eu_temido").join(" ").slice(0, 400) };
+}
+
+/* ------------------------------------------------------------------ Focus and guard line */
+export function validateFocusGuard(focusIn: unknown, guardIn: unknown): Check<{ focus: string[]; guard: string[] }> {
+  const focus = Array.isArray(focusIn) ? focusIn.map(String) : [];
+  const guard = Array.isArray(guardIn) ? guardIn.map(String) : [];
+  if (![...focus, ...guard].every(isMicroKey)) return fail("focus", "Área desconhecida.");
+  if (new Set(focus).size !== focus.length || new Set(guard).size !== guard.length) return fail("focus", "Área repetida.");
+  if (focus.length < 1 || focus.length > MAX_FOCUS) return fail("focus", `Escolha de 1 a ${MAX_FOCUS} áreas de foco.`);
+  if (guard.length < 1 || guard.length > MAX_GUARD) return fail("guard", `Escolha de 1 a ${MAX_GUARD} áreas que você não vai sacrificar.`);
+  if (focus.some((k) => guard.includes(k))) return fail("guard", "Uma área não pode ser foco e guarda ao mesmo tempo.");
+  return { ok: true, focus, guard };
+}
+
+/* ------------------------------------------------------------------ Routine */
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function validateRoutine(input: unknown): Check<{ routine: Routine }> {
+  const d = (input ?? {}) as Record<string, unknown>;
+  const sleepStart = clean(d.sleepStart), sleepEnd = clean(d.sleepEnd);
+  if (!HHMM.test(sleepStart) || !HHMM.test(sleepEnd)) return fail("sleep", "Informe a hora de dormir e de acordar.");
+  const hours = (k: string) => {
+    const v = Number(d[k] ?? 0);
+    return Number.isFinite(v) && v >= 0 && v <= 16 ? Math.round(v * 4) / 4 : NaN;
+  };
+  const workHours = hours("workHours"), studyHours = hours("studyHours"), commuteHours = hours("commuteHours"), careHours = hours("careHours");
+  if ([workHours, studyHours, commuteHours, careHours].some(Number.isNaN)) return fail("hours", "Use horas entre 0 e 16.");
+  const opt = (k: string) => {
+    const v = clean(d[k]);
+    return v ? v : undefined;
+  };
+  const workStart = opt("workStart"), studyStart = opt("studyStart");
+  if ((workStart && !HHMM.test(workStart)) || (studyStart && !HHMM.test(studyStart))) return fail("hours", "Horário inválido.");
+  const stress = d.stress as Stress;
+  if (!["baixo", "medio", "alto"].includes(stress)) return fail("stress", "Escolha o nível de estresse.");
+  const routine: Routine = { sleepStart, sleepEnd, workHours, studyHours, commuteHours, careHours, stress, ...(workStart ? { workStart } : {}), ...(studyStart ? { studyStart } : {}) };
+  const c = capacity(routine);
+  if (c.sleepH < 3 || c.sleepH > 14) return fail("sleep", "Confira os horários de sono (entre 3 e 14 horas).");
+  if (c.committedH > 24) return fail("hours", "A soma passa de 24 horas. Confira os números.");
+  /* with no room for even one 15-minute step the week could never be confirmed; say so now, not at the last step */
+  if (c.ceilingMin < 15) return fail("hours", "Com essa rotina não sobra tempo para o plano. Se os números estão certos, o primeiro passo é abrir espaço: reduza uma das horas, nem que seja meia hora.");
+  return { ok: true, routine };
+}
+
+/** Hours per week the plan may use (h_semana in the viability formula). */
+export function weeklyHours(r: Routine): number {
+  return (capacity(r).ceilingMin * 7) / 60;
+}
+
+/* ------------------------------------------------------------------ 1-year goals with a price */
+export const PRICE_DECISIONS = ["aceito", "outra_rota"] as const;
+export type PriceDecision = (typeof PRICE_DECISIONS)[number];
+
+export interface GoalDraft {
+  microKey: string;
+  title: string;
+  definitionOfDone: string;
+  motives: Motives;
+  priceText: string;
+  pressuredAxes: AxisKey[];
+  priceDecision: PriceDecision;
+  obstacle: string;
+  ifThen: string;
+  estimatedHours: number;
+  deadlineWeeks: number;
+}
+
+export function validateGoal(input: unknown, focusKeys: readonly string[]): Check<{ goal: GoalDraft; selfConcordance: number }> {
+  const d = (input ?? {}) as Record<string, unknown>;
+  const microKey = String(d.microKey ?? "");
+  if (!focusKeys.includes(microKey)) return fail("microKey", "A meta precisa ser de uma área de foco.");
+  const title = clean(d.title), definitionOfDone = clean(d.definitionOfDone), priceText = clean(d.priceText), obstacle = clean(d.obstacle), ifThen = clean(d.ifThen);
+  if (title.length < 4 || title.length > 120) return fail("title", "Escreva a meta em até 120 caracteres.");
+  if (definitionOfDone.length < 4 || definitionOfDone.length > 200) return fail("definitionOfDone", "Como você vai saber que chegou? Até 200 caracteres.");
+  const m = (d.motives ?? {}) as Record<string, unknown>;
+  const motives = { external: Number(m.external), introjected: Number(m.introjected), identified: Number(m.identified), intrinsic: Number(m.intrinsic) };
+  if (!Object.values(motives).every((v) => Number.isInteger(v) && v >= 1 && v <= 7)) return fail("motives", "Responda os quatro motivos de 1 a 7.");
+  if (priceText.length < 4 || priceText.length > 300) return fail("priceText", "Nenhuma meta existe sem preço: o que ela vai custar nas outras áreas?");
+  const pressuredAxes = Array.isArray(d.pressuredAxes) ? [...new Set(d.pressuredAxes.map(String))] : [];
+  if (!pressuredAxes.every((a) => (AXIS_KEYS as string[]).includes(a))) return fail("pressuredAxes", "Eixo desconhecido.");
+  const priceDecision = d.priceDecision as PriceDecision;
+  if (!PRICE_DECISIONS.includes(priceDecision)) return fail("priceDecision", "Diga se aceita esse preço ou se quer outra rota.");
+  if (obstacle.length < 4 || obstacle.length > 200) return fail("obstacle", "Qual obstáculo em você pode atrapalhar? Até 200 caracteres.");
+  if (ifThen.length < 8 || ifThen.length > 240 || !/\bse\b/i.test(ifThen) || !/\bent[ãa]o\b/i.test(ifThen)) return fail("ifThen", "Escreva no formato \"Se …, então eu …\".");
+  const estimatedHours = Number(d.estimatedHours), deadlineWeeks = Number(d.deadlineWeeks);
+  if (!Number.isFinite(estimatedHours) || estimatedHours < 1 || estimatedHours > 2000) return fail("estimatedHours", "Estime as horas totais (1 a 2000).");
+  if (!Number.isInteger(deadlineWeeks) || deadlineWeeks < 4 || deadlineWeeks > 52) return fail("deadlineWeeks", "Uma meta de 1 ano tem prazo de 4 a 52 semanas.");
+  return {
+    ok: true,
+    goal: { microKey, title, definitionOfDone, motives, priceText, pressuredAxes: pressuredAxes as AxisKey[], priceDecision, obstacle, ifThen, estimatedHours: Math.round(estimatedHours), deadlineWeeks },
+    selfConcordance: selfConcordance(motives),
+  };
+}
+
+/** Realism check for one goal, with the focus hours split evenly across the focus goals (the guard line is reserved
+    first: one short session a week per guard area). */
+export function goalViability(r: Routine, goalCount: number, guardCount: number, g: Pick<GoalDraft, "estimatedHours" | "deadlineWeeks">) {
+  const guardReserve = guardCount * 0.5;
+  const hoursPerWeek = Math.max(0, weeklyHours(r) - guardReserve);
+  return { hoursPerWeek, ...viability({ hoursPerWeek, goalShare: 1 / Math.max(1, goalCount), weeks: g.deadlineWeeks, estimatedHours: g.estimatedHours }) };
+}
+
+/** The plan is generated only after every focus area has a goal whose price was accepted. */
+export function goalsReady(focusKeys: readonly string[], goals: readonly { microKey: string | null; priceDecision: string }[]): boolean {
+  return focusKeys.length > 0 && focusKeys.every((k) => goals.some((g) => g.microKey === k && g.priceDecision === "aceito"));
+}
+
+/* ------------------------------------------------------------------ Weekly plan */
+export const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
+export interface ActivityDraft {
+  microKey: string;
+  goalId: string | null;
+  title: string;
+  durationMin: number;
+  difficulty: Difficulty;
+  period: Period;
+  /** bitmask, bit 0 = Sunday */
+  days: number;
+  anchor: string;
+  minimumVersion: string;
+  protectsGuard: boolean;
+}
+
+export function dayList(mask: number): number[] {
+  return [0, 1, 2, 3, 4, 5, 6].filter((d) => mask & (1 << d));
+}
+
+export function validateActivity(input: unknown, ctx: { focus: readonly string[]; guard: readonly string[]; goals: readonly { id: string; microKey: string | null }[] }): Check<{ activity: ActivityDraft }> {
+  const d = (input ?? {}) as Record<string, unknown>;
+  const microKey = String(d.microKey ?? "");
+  const isGuard = ctx.guard.includes(microKey);
+  if (!ctx.focus.includes(microKey) && !isGuard) return fail("microKey", "A atividade precisa servir a uma área de foco ou de guarda.");
+  const goal = ctx.goals.find((g) => g.microKey === microKey) ?? null;
+  const title = clean(d.title), anchor = clean(d.anchor), minimumVersion = clean(d.minimumVersion);
+  if (title.length < 3 || title.length > 80) return fail("title", "Dê um nome curto à atividade.");
+  const durationMin = Number(d.durationMin);
+  if (!Number.isInteger(durationMin) || durationMin < 15 || durationMin > 90 || durationMin % 5) return fail("durationMin", "Duração de 15 a 90 minutos.");
+  const difficulty = d.difficulty as Difficulty;
+  if (!["leve", "moderada", "exigente"].includes(difficulty)) return fail("difficulty", "Escolha a dificuldade.");
+  const period = d.period as Period;
+  if (!["manha", "tarde", "noite", "qualquer"].includes(period)) return fail("period", "Escolha o período.");
+  const days = Number(d.days);
+  if (!Number.isInteger(days) || days < 1 || days > 127) return fail("days", "Escolha pelo menos um dia.");
+  if (anchor.length < 4 || anchor.length > 80) return fail("anchor", "Ancore num hábito que já existe: \"depois de …\".");
+  if (minimumVersion.length < 3 || minimumVersion.length > 80) return fail("minimumVersion", "Qual é a versão de 2 minutos para os dias difíceis?");
+  return { ok: true, activity: { microKey, goalId: goal?.id ?? null, title, durationMin, difficulty, period, days, anchor: anchor.replace(/^depois de\s+/i, ""), minimumVersion, protectsGuard: isGuard } };
+}
+
+export interface WeekCheck {
+  days: { day: number; plan: DayPlan }[];
+  guards: { micro: string; protected: boolean }[];
+  /** activities that do not fit on at least one of their days */
+  leftOut: string[];
+  ok: boolean;
+}
+
+/** Runs the scheduler for each weekday and the guard check. The plan is confirmed only when every guard area has an
+    activity and nothing was left out: what does not fit goes back to the person as a decision, never squeezed in. */
+export function checkWeek(acts: readonly (ActivityDraft & { id: string })[], r: Routine, guardKeys: readonly string[]): WeekCheck {
+  const days = [0, 1, 2, 3, 4, 5, 6].map((day) => {
+    const reqs: ActivityRequest[] = acts.filter((a) => a.days & (1 << day)).map((a) => ({ id: a.id, durationMin: a.durationMin, period: a.period, protectsGuard: a.protectsGuard }));
+    return { day, plan: planDay(reqs, r) };
+  });
+  const leftOut = [...new Set(days.flatMap((d) => d.plan.leftOut.map((l) => l.activity.id)))];
+  const guards = checkGuards(acts.map((a) => ({ micro: a.microKey })), guardKeys);
+  return { days, guards, leftOut, ok: acts.length > 0 && leftOut.length === 0 && guards.every((g) => g.protected) };
+}
+
+export function microLabel(key: string): string {
+  return microByKey(key)?.display ?? key;
+}
+
+/* ------------------------------------------------------------------ Dates in the person's time zone */
+export function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz.length <= 64;
+  } catch {
+    return false;
+  }
+}
+
+/** Local calendar date (YYYY-MM-DD) and weekday of an instant in a time zone. */
+export function localDay(at: Date, tz: string): { date: string; weekday: number } {
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" }).formatToParts(at);
+  const get = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, weekday: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday")) };
+}
+
+/** The UTC instant of a local wall-clock time (minutes from midnight) on a local date in a time zone. */
+export function zonedInstant(date: string, minutes: number, tz: string): Date {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const guess = Date.UTC(y, m - 1, d, Math.floor(minutes / 60), minutes % 60);
+  /* offset of the zone at that moment, applied twice to settle DST edges */
+  const offsetAt = (t: number) => {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t));
+    const g = (k: string) => Number(p.find((x) => x.type === k)?.value);
+    return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second")) - t;
+  };
+  let t = guess - offsetAt(guess);
+  t = guess - offsetAt(t);
+  return new Date(t);
+}
+
+export function addDays(date: string, n: number): string {
+  const t = Date.parse(date + "T00:00:00Z") + n * 86_400_000;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+export { toMin };
+
+/* ------------------------------------------------------------------ Plan steps (resume where the person stopped) */
+export const PLAN_STEPS = [
+  { key: "visao", label: "Visão" },
+  { key: "foco", label: "Foco e guarda" },
+  { key: "rotina", label: "Rotina" },
+  { key: "metas", label: "Metas" },
+  { key: "semana", label: "Semana" },
+] as const;
+export type PlanStep = (typeof PLAN_STEPS)[number]["key"] | "pronto";
+
+export function planStep(s: { vision: unknown; focus: readonly string[]; guard: readonly string[]; routine: unknown; goals: readonly { microKey: string | null; priceDecision: string }[]; planConfirmedAt: unknown }): PlanStep {
+  if (!s.vision) return "visao";
+  if (!s.focus.length || !s.guard.length) return "foco";
+  if (!s.routine) return "rotina";
+  if (!goalsReady(s.focus, s.goals)) return "metas";
+  if (!s.planConfirmedAt) return "semana";
+  return "pronto";
+}
+
+/** Turns the checked week into real instants for the next 7 local days, starting today; slots already past are skipped. */
+export function weekSlots(week: WeekCheck, today: string, tz: string, now: Date): { activityId: string; start: Date; end: Date }[] {
+  const out: { activityId: string; start: Date; end: Date }[] = [];
+  const todayWeekday = new Date(today + "T12:00:00Z").getUTCDay();
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(today, i);
+    const weekday = (todayWeekday + i) % 7;
+    for (const p of week.days[weekday]?.plan.placed ?? []) {
+      const start = zonedInstant(date, p.start, tz), end = zonedInstant(date, p.end, tz);
+      if (start > now) out.push({ activityId: p.id, start, end });
+    }
+  }
+  return out;
+}

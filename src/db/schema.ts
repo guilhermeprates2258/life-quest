@@ -1,0 +1,285 @@
+/* Data model (R1, R2, R4, R5 and the methodology's MVP tables). Every row that belongs to a person carries `user_id`
+   with ON DELETE CASCADE, so "delete my data" (R1.4) is one statement. Rules that protect the person live in the
+   database too: the GiST exclusion on activity instances, the append-only XP ledger and the evidence check on
+   insights are added in the custom migration `0001_guarantees.sql`. */
+import { sql } from "drizzle-orm";
+import { boolean, check, customType, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid, bigserial, real } from "drizzle-orm/pg-core";
+
+const tstzrange = customType<{ data: string; driverData: string }>({ dataType: () => "tstzrange" });
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const userRef = () => uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" });
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    email: text("email").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("users_email_lower").on(sql`lower(${t.email})`)],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: id(),
+    userId: userRef(),
+    /** SHA-256 of the opaque token; the token itself only lives in the person's cookie */
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user").on(t.userId)],
+);
+
+export const profiles = pgTable(
+  "profiles",
+  {
+    userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+    displayName: text("display_name"),
+    birthYear: smallint("birth_year"),
+    agreedAt: timestamp("agreed_at", { withTimezone: true }),
+    readiness: text("readiness"),
+    onboardingDoneAt: timestamp("onboarding_done_at", { withTimezone: true }),
+    /** IANA zone used to turn the weekly plan into real times; taken from the browser at the routine step */
+    timezone: text("timezone").notNull().default("America/Sao_Paulo"),
+    planConfirmedAt: timestamp("plan_confirmed_at", { withTimezone: true }),
+    /** total XP already shown in the game: the next visit announces only what was earned since */
+    gameXpSeen: integer("game_xp_seen").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("profiles_readiness", sql`${t.readiness} is null or ${t.readiness} in ('explorador','decidido','em_movimento','manutencao','retomada')`),
+    check("profiles_name_len", sql`${t.displayName} is null or char_length(${t.displayName}) between 2 and 40`),
+  ],
+);
+
+export const heroes = pgTable("heroes", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  model: text("model").notNull(),
+  name: text("name").notNull(),
+  skin: smallint("skin").notNull().default(1),
+  hair: text("hair").notNull(),
+  hairColor: smallint("hair_color").notNull().default(0),
+  eyes: smallint("eyes").notNull().default(0),
+  sig: text("sig").notNull().default("#3f8b85"),
+  beard: text("beard"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Append-only history of wheels; the latest row is the current snapshot, earlier rows give trajectories. */
+export const wheelAssessments = pgTable(
+  "wheel_assessments",
+  {
+    id: id(),
+    userId: userRef(),
+    scores: smallint("scores").array().notNull(),
+    complete: boolean("complete").notNull().default(false),
+    /** set when the person confirms the wheel; until then autosaves edit this same row (one row per assessment) */
+    finalizedAt: timestamp("finalized_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("wheel_user_created").on(t.userId, t.createdAt),
+    check("wheel_complete_no_nulls", sql`not ${t.complete} or array_position(${t.scores}, null) is null`),
+    check("wheel_final_complete", sql`${t.finalizedAt} is null or ${t.complete}`),
+    check("wheel_24", sql`array_length(${t.scores}, 1) = 24`),
+    check("wheel_range", sql`0 <= all(${t.scores}) and 10 >= all(${t.scores})`),
+  ],
+);
+
+export const importanceMarks = pgTable("importance_marks", { userId: userRef(), microKey: text("micro_key").notNull(), createdAt: createdAt() }, (t) => [primaryKey({ columns: [t.userId, t.microKey] })]);
+
+export const discoverySessions = pgTable("discovery_sessions", {
+  id: id(),
+  userId: userRef(),
+  status: text("status").notNull().default("aberta"),
+  /** the wheel the questions were anchored on */
+  wheelId: uuid("wheel_id").references(() => wheelAssessments.id, { onDelete: "set null" }),
+  startedAt: createdAt(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+export const discoveryTurns = pgTable(
+  "discovery_turns",
+  {
+    id: id(),
+    sessionId: uuid("session_id").notNull().references(() => discoverySessions.id, { onDelete: "cascade" }),
+    userId: userRef(),
+    position: smallint("position").notNull(),
+    step: text("step").notNull(),
+    followUp: boolean("follow_up").notNull().default(false),
+    question: text("question").notNull(),
+    answer: text("answer"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("turn_position").on(t.sessionId, t.position), check("turn_cap", sql`${t.position} between 0 and 10`)],
+);
+
+/** Signals extracted by the AI. `evidence` is the person's literal words (≤ 15 words); the code checks it is a
+    substring of what they said, the database refuses empty or long quotes. */
+export const insights = pgTable(
+  "insights",
+  {
+    id: id(),
+    userId: userRef(),
+    sessionId: uuid("session_id").references(() => discoverySessions.id, { onDelete: "cascade" }),
+    microKey: text("micro_key"),
+    component: text("component"),
+    valence: text("valence"),
+    intensity: smallint("intensity"),
+    evidence: text("evidence").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("insights_user").on(t.userId)],
+);
+
+/** Safety events keep no text: only that the clinical route was shown. */
+export const safetyEvents = pgTable("safety_events", { id: id(), userId: userRef(), level: text("level").notNull(), source: text("source").notNull(), createdAt: createdAt() });
+
+export const routines = pgTable(
+  "routines",
+  {
+    userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+    sleepStart: text("sleep_start").notNull(),
+    sleepEnd: text("sleep_end").notNull(),
+    workHours: real("work_hours").notNull().default(0),
+    workStart: text("work_start"),
+    studyHours: real("study_hours").notNull().default(0),
+    studyStart: text("study_start"),
+    commuteHours: real("commute_hours").notNull().default(0),
+    careHours: real("care_hours").notNull().default(0),
+    stress: text("stress").notNull().default("medio"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("routine_stress", sql`${t.stress} in ('baixo','medio','alto')`), check("routine_hours", sql`${t.workHours} + ${t.studyHours} + ${t.commuteHours} + ${t.careHours} <= 24`)],
+);
+
+export const focusGuard = pgTable("focus_guard", { userId: userRef(), microKey: text("micro_key").notNull(), kind: text("kind").notNull() }, (t) => [primaryKey({ columns: [t.userId, t.microKey, t.kind] }), check("fg_kind", sql`${t.kind} in ('foco','guarda')`)]);
+
+/** The 10 → 5 → 3 → 1 chain; every 1-year goal declares its price and needs a decision before any plan exists. */
+export const goals = pgTable(
+  "goals",
+  {
+    id: id(),
+    userId: userRef(),
+    parentId: uuid("parent_id"),
+    horizonYears: smallint("horizon_years").notNull(),
+    microKey: text("micro_key"),
+    title: text("title").notNull(),
+    definitionOfDone: text("definition_of_done"),
+    pressuredAxes: text("pressured_axes").array().notNull().default(sql`'{}'::text[]`),
+    priceText: text("price_text"),
+    priceDecision: text("price_decision").notNull().default("pendente"),
+    readiness: text("readiness"),
+    /** external, introjected, identified, intrinsic (1..7 each) */
+    motives: smallint("motives").array(),
+    selfConcordance: smallint("self_concordance"),
+    obstacle: text("obstacle"),
+    ifThen: text("if_then"),
+    estimatedHours: integer("estimated_hours"),
+    deadlineWeeks: smallint("deadline_weeks"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("goal_motives", sql`${t.motives} is null or (cardinality(${t.motives}) = 4 and 1 <= all(${t.motives}) and 7 >= all(${t.motives}))`),
+    check("goal_deadline", sql`${t.deadlineWeeks} is null or ${t.deadlineWeeks} between 4 and 520`),
+    check("goal_horizon", sql`${t.horizonYears} in (1,3,5,10)`),
+    check("goal_price_decision", sql`${t.priceDecision} in ('pendente','aceito','outra_rota')`),
+    check("goal_price_required", sql`${t.horizonYears} <> 1 or ${t.priceText} is not null`),
+  ],
+);
+
+export const activities = pgTable(
+  "activities",
+  {
+    id: id(),
+    userId: userRef(),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    microKey: text("micro_key").notNull(),
+    title: text("title").notNull(),
+    durationMin: smallint("duration_min").notNull(),
+    difficulty: text("difficulty").notNull(),
+    period: text("period").notNull().default("qualquer"),
+    protectsGuard: boolean("protects_guard").notNull().default(false),
+    anchor: text("anchor"),
+    minimumVersion: text("minimum_version"),
+    /** weekdays bitmask, bit 0 = Sunday */
+    days: smallint("days").notNull().default(127),
+    createdAt: createdAt(),
+  },
+  (t) => [index("act_user").on(t.userId), check("act_days", sql`${t.days} between 1 and 127`), check("act_duration", sql`${t.durationMin} between 5 and 180`), check("act_difficulty", sql`${t.difficulty} in ('leve','moderada','exigente')`)],
+);
+
+export const activityInstances = pgTable(
+  "activity_instances",
+  {
+    id: id(),
+    userId: userRef(),
+    activityId: uuid("activity_id").notNull().references(() => activities.id, { onDelete: "cascade" }),
+    slot: tstzrange("slot").notNull(),
+    status: text("status").notNull().default("scheduled"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (t) => [index("inst_user").on(t.userId), check("inst_status", sql`${t.status} in ('scheduled','done','skipped','cancelled')`)],
+);
+
+/** Append-only: rows are never updated; they disappear only with the account. */
+export const xpLedger = pgTable(
+  "xp_ledger",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: userRef(),
+    amount: integer("amount").notNull(),
+    reason: text("reason").notNull(),
+    instanceId: uuid("instance_id").references(() => activityInstances.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("xp_user").on(t.userId), check("xp_reason", sql`${t.reason} in ('atividade','marco','retomada')`), check("xp_nonneg", sql`${t.amount} >= 0`)],
+);
+
+/** Versions of the Life Vision; the latest is current, earlier ones are chapters of the history. */
+export const lifeVisions = pgTable(
+  "life_visions",
+  {
+    id: id(),
+    userId: userRef(),
+    version: smallint("version").notNull(),
+    portrait: text("portrait").notNull(),
+    identities: jsonb("identities").$type<Record<string, string>>().notNull(),
+    values: text("values").array().notNull(),
+    feared: text("feared"),
+    recognition: smallint("recognition").notNull(),
+    plausibility: smallint("plausibility").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("vision_user_version").on(t.userId, t.version),
+    check("vision_scores", sql`${t.recognition} between 1 and 7 and ${t.plausibility} between 1 and 7`),
+    check("vision_values", sql`cardinality(${t.values}) = 3`),
+    check("vision_portrait_len", sql`char_length(${t.portrait}) <= 900`),
+  ],
+);
+
+/** One check-in per local day: the optional one-sentence review ("O que hoje te aproximou de …?"). */
+export const checkins = pgTable(
+  "checkins",
+  {
+    userId: userRef(),
+    day: date("day").notNull(),
+    reflection: text("reflection"),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] }), check("checkin_reflection_len", sql`${t.reflection} is null or char_length(${t.reflection}) <= 280`)],
+);
+
+/** Shared fixed-window limiter for sign-in/sign-up (works across server instances). Keys are SHA-256 hashes, so no
+    email or IP address is stored in clear. Not personal data of an account: rows expire on their own. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
+});

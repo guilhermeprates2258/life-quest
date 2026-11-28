@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lifequest
+          POSTGRES_PASSWORD: lifequest
+          POSTGRES_DB: lifequest_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lifequest"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://lifequest:lifequest@localhost:5432/lifequest_test
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Tests (domain, AI contract, auth and database guarantees)
+        run: npm test
+      - name: Build (game bundle + app)
+        run: npm run build
+
+  e2e:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lifequest
+          POSTGRES_PASSWORD: lifequest
+          POSTGRES_DB: lifequest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lifequest"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://lifequest:lifequest@localhost:5432/lifequest
+      LQ_INSECURE_COOKIE: "1" # the server runs over plain http inside the job
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: pip install playwright==1.63.0 && python -m playwright install --with-deps chromium
+      - run: npm run db:migrate
+      - run: npm run build
+      - name: Start the app
+        run: |
+          PORT=3000 nohup npm start > next.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/ > /dev/null && break; sleep 1; done
+      - name: Onboarding, plan and check-in walk (accessibility, CSP and performance included)
+        run: python e2e/onboarding.py e2e/out
+      - name: Persona walks
+        run: python e2e/personas.py
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screens
+          path: |
+            e2e/out
+            next.log

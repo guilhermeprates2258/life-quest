@@ -1,0 +1,253 @@
+/* Data access for the plan (vision, focus/guard, routine, goals, week) and the daily check-in. Same rule as repo.ts:
+   every function takes the signed-in person's id from the session and filters by it. */
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import type { Db } from "./client";
+import * as t from "./schema";
+import type { AxisKey } from "@/domain/taxonomy";
+import type { Routine } from "@/domain/capacity";
+import type { ActivityDraft, GoalDraft, VisionDraft } from "@/domain/plan";
+import { addDays, localDay, zonedInstant } from "@/domain/plan";
+import { comebackBonus, xpFor, COMEBACK_BONUS_XP, type Difficulty } from "@/domain/progression";
+import { microByKey } from "@/domain/taxonomy";
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/* ---------------------------------------------------------------- snapshot */
+export async function planSnapshot(db: Db, userId: string) {
+  const [profile] = await db.select({ timezone: t.profiles.timezone, planConfirmedAt: t.profiles.planConfirmedAt }).from(t.profiles).where(eq(t.profiles.userId, userId));
+  const [vision] = await db.select().from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).orderBy(desc(t.lifeVisions.version)).limit(1);
+  const fg = await db.select().from(t.focusGuard).where(eq(t.focusGuard.userId, userId));
+  const [routine] = await db.select().from(t.routines).where(eq(t.routines.userId, userId));
+  const goals = await db.select().from(t.goals).where(and(eq(t.goals.userId, userId), eq(t.goals.horizonYears, 1))).orderBy(asc(t.goals.createdAt));
+  const activities = await db.select().from(t.activities).where(eq(t.activities.userId, userId)).orderBy(asc(t.activities.createdAt));
+  return {
+    timezone: profile?.timezone ?? "America/Sao_Paulo",
+    planConfirmedAt: profile?.planConfirmedAt ?? null,
+    vision: vision ?? null,
+    focus: fg.filter((r) => r.kind === "foco").map((r) => r.microKey),
+    guard: fg.filter((r) => r.kind === "guarda").map((r) => r.microKey),
+    routine: routine ? toRoutine(routine) : null,
+    goals,
+    activities,
+  };
+}
+
+export function toRoutine(r: typeof t.routines.$inferSelect): Routine {
+  return {
+    sleepStart: r.sleepStart,
+    sleepEnd: r.sleepEnd,
+    workHours: r.workHours,
+    studyHours: r.studyHours,
+    commuteHours: r.commuteHours,
+    careHours: r.careHours,
+    stress: r.stress as Routine["stress"],
+    ...(r.workStart ? { workStart: r.workStart } : {}),
+    ...(r.studyStart ? { studyStart: r.studyStart } : {}),
+  };
+}
+
+/* ---------------------------------------------------------------- writes */
+export async function saveVision(db: Db, userId: string, v: VisionDraft) {
+  await db.transaction(async (tx) => {
+    const [last] = await tx.select({ version: t.lifeVisions.version }).from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).orderBy(desc(t.lifeVisions.version)).limit(1);
+    await tx.insert(t.lifeVisions).values({ userId, version: (last?.version ?? 0) + 1, portrait: v.portrait, identities: v.identities, values: v.values, feared: v.feared, recognition: v.recognition, plausibility: v.plausibility });
+  });
+}
+
+export async function saveFocusGuard(db: Db, userId: string, focus: readonly string[], guard: readonly string[]) {
+  await db.transaction(async (tx) => {
+    await tx.delete(t.focusGuard).where(eq(t.focusGuard.userId, userId));
+    await tx.insert(t.focusGuard).values([...focus.map((microKey) => ({ userId, microKey, kind: "foco" })), ...guard.map((microKey) => ({ userId, microKey, kind: "guarda" }))]);
+  });
+}
+
+export async function saveRoutine(db: Db, userId: string, r: Routine, timezone: string) {
+  const row = { sleepStart: r.sleepStart, sleepEnd: r.sleepEnd, workHours: r.workHours, workStart: r.workStart ?? null, studyHours: r.studyHours, studyStart: r.studyStart ?? null, commuteHours: r.commuteHours, careHours: r.careHours, stress: r.stress, updatedAt: new Date() };
+  await db.transaction(async (tx) => {
+    await tx.insert(t.routines).values({ userId, ...row }).onConflictDoUpdate({ target: t.routines.userId, set: row });
+    await tx.update(t.profiles).set({ timezone, updatedAt: new Date() }).where(eq(t.profiles.userId, userId));
+  });
+}
+
+/** One 1-year goal per focus area: saving again replaces it. */
+export async function saveGoal(db: Db, userId: string, g: GoalDraft, sc: number) {
+  const m = g.motives;
+  const row = {
+    title: g.title,
+    definitionOfDone: g.definitionOfDone,
+    pressuredAxes: g.pressuredAxes as AxisKey[],
+    priceText: g.priceText,
+    priceDecision: g.priceDecision,
+    motives: [m.external, m.introjected, m.identified, m.intrinsic],
+    selfConcordance: sc,
+    obstacle: g.obstacle,
+    ifThen: g.ifThen,
+    estimatedHours: g.estimatedHours,
+    deadlineWeeks: g.deadlineWeeks,
+  };
+  await db.transaction(async (tx) => {
+    const [existing] = await tx.select({ id: t.goals.id }).from(t.goals).where(and(eq(t.goals.userId, userId), eq(t.goals.horizonYears, 1), eq(t.goals.microKey, g.microKey))).limit(1);
+    if (existing) await tx.update(t.goals).set(row).where(and(eq(t.goals.id, existing.id), eq(t.goals.userId, userId)));
+    else await tx.insert(t.goals).values({ userId, horizonYears: 1, microKey: g.microKey, ...row });
+  });
+}
+
+export async function addActivity(db: Db, userId: string, a: ActivityDraft) {
+  const [row] = await db.insert(t.activities).values({ userId, ...a }).returning({ id: t.activities.id });
+  return row!.id;
+}
+
+export async function removeActivity(db: Db, userId: string, id: string) {
+  await db.delete(t.activities).where(and(eq(t.activities.id, id), eq(t.activities.userId, userId)));
+}
+
+/** Replaces the scheduled future with the confirmed week. Past and done instances are history and stay. */
+export async function confirmPlan(db: Db, userId: string, slots: { activityId: string; start: Date; end: Date }[]) {
+  await db.transaction(async (tx) => {
+    await tx
+      .update(t.activityInstances)
+      .set({ status: "cancelled" })
+      .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "scheduled"), sql`lower(${t.activityInstances.slot}) >= now()`));
+    if (slots.length) {
+      await tx.insert(t.activityInstances).values(slots.map((s) => ({ userId, activityId: s.activityId, slot: `[${s.start.toISOString()},${s.end.toISOString()})` })));
+    }
+    await tx.update(t.profiles).set({ planConfirmedAt: new Date(), updatedAt: new Date() }).where(eq(t.profiles.userId, userId));
+  });
+}
+
+/* ---------------------------------------------------------------- today and the check-in */
+function dayRange(date: string, tz: string) {
+  return { from: zonedInstant(date, 0, tz), to: zonedInstant(addDays(date, 1), 0, tz) };
+}
+
+export async function instancesBetween(db: Db | Tx, userId: string, from: Date, to: Date) {
+  return db
+    .select({
+      id: t.activityInstances.id,
+      status: t.activityInstances.status,
+      start: sql<Date>`lower(${t.activityInstances.slot})`.mapWith((v: string | Date) => new Date(v)),
+      end: sql<Date>`upper(${t.activityInstances.slot})`.mapWith((v: string | Date) => new Date(v)),
+      doneAt: t.activityInstances.doneAt,
+      activityId: t.activities.id,
+      title: t.activities.title,
+      microKey: t.activities.microKey,
+      goalId: t.activities.goalId,
+      durationMin: t.activities.durationMin,
+      difficulty: t.activities.difficulty,
+      protectsGuard: t.activities.protectsGuard,
+      anchor: t.activities.anchor,
+      minimumVersion: t.activities.minimumVersion,
+    })
+    .from(t.activityInstances)
+    .innerJoin(t.activities, eq(t.activities.id, t.activityInstances.activityId))
+    .where(and(eq(t.activityInstances.userId, userId), inArray(t.activityInstances.status, ["scheduled", "done", "skipped"]), sql`lower(${t.activityInstances.slot}) >= ${from.toISOString()}::timestamptz`, sql`lower(${t.activityInstances.slot}) < ${to.toISOString()}::timestamptz`))
+    .orderBy(sql`lower(${t.activityInstances.slot})`);
+}
+
+export async function today(db: Db, userId: string, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const { from, to } = dayRange(date, tz);
+  const items = await instancesBetween(db, userId, from, to);
+  const [checkin] = await db.select().from(t.checkins).where(and(eq(t.checkins.userId, userId), eq(t.checkins.day, date)));
+  return { date, items, reflection: checkin?.reflection ?? null };
+}
+
+export async function totalXp(db: Db | Tx, userId: string): Promise<number> {
+  const [r] = await db.select({ s: sql<string>`coalesce(sum(${t.xpLedger.amount}),0)` }).from(t.xpLedger).where(eq(t.xpLedger.userId, userId));
+  return Number(r?.s ?? 0);
+}
+
+/** Share of the last 7 days' planned sessions that were done (weekly consistency, never a daily streak). */
+async function lastWeekConsistency(tx: Tx, userId: string, before: Date): Promise<number> {
+  const from = new Date(before.getTime() - 7 * 86_400_000);
+  const rows = await instancesBetween(tx, userId, from, before);
+  if (!rows.length) return 0;
+  return rows.filter((r) => r.status === "done").length / rows.length;
+}
+
+export type CompleteResult = { ok: true; xp: number; comeback: number; reason?: string; total: number } | { ok: false; error: string };
+
+/** Marks one instance done (full or 2-minute version) and writes XP to the append-only ledger, all in one
+    transaction with the instance row locked, so a double tap can never pay twice (the ledger also has a unique
+    index per instance). The 2-minute version counts for consistency and earns the light base. */
+export async function completeInstance(db: Db, userId: string, instanceId: string, version: "completa" | "minima", tz: string, now = new Date()): Promise<CompleteResult> {
+  return db.transaction(async (tx) => {
+    const [inst] = await tx
+      .select({ id: t.activityInstances.id, status: t.activityInstances.status, start: sql<string>`lower(${t.activityInstances.slot})`, microKey: t.activities.microKey, goalId: t.activities.goalId, difficulty: t.activities.difficulty, protectsGuard: t.activities.protectsGuard })
+      .from(t.activityInstances)
+      .innerJoin(t.activities, eq(t.activities.id, t.activityInstances.activityId))
+      .where(and(eq(t.activityInstances.id, instanceId), eq(t.activityInstances.userId, userId)))
+      .for("update", { of: t.activityInstances });
+    if (!inst) return { ok: false as const, error: "Atividade não encontrada." };
+    if (inst.status !== "scheduled") return { ok: false as const, error: "Essa atividade já foi registrada." };
+    const { date } = localDay(now, tz);
+    const instDay = localDay(new Date(inst.start), tz).date;
+    if (instDay !== date) return { ok: false as const, error: "Só dá para registrar as atividades de hoje." };
+    const { from, to } = dayRange(date, tz);
+
+    await tx.update(t.activityInstances).set({ status: "done", doneAt: now }).where(eq(t.activityInstances.id, inst.id));
+
+    const doneToday = await tx
+      .select({ n: sql<string>`count(*)` })
+      .from(t.activityInstances)
+      .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "done"), gte(t.activityInstances.doneAt, from), lt(t.activityInstances.doneAt, to)));
+    const [earned] = await tx
+      .select({ s: sql<string>`coalesce(sum(${t.xpLedger.amount}),0)` })
+      .from(t.xpLedger)
+      .where(and(eq(t.xpLedger.userId, userId), eq(t.xpLedger.reason, "atividade"), gte(t.xpLedger.createdAt, from), lt(t.xpLedger.createdAt, to)));
+    const [wheel] = await tx.select({ scores: t.wheelAssessments.scores }).from(t.wheelAssessments).where(and(eq(t.wheelAssessments.userId, userId), eq(t.wheelAssessments.complete, true))).orderBy(desc(t.wheelAssessments.createdAt)).limit(1);
+    const idx = microByKey(inst.microKey)?.index ?? 0;
+    const r = xpFor({
+      difficulty: version === "minima" ? "leve" : (inst.difficulty as Difficulty),
+      wheelScore: (wheel?.scores as number[] | undefined)?.[idx] ?? 5,
+      isGuard: inst.protectsGuard,
+      weeklyConsistency: await lastWeekConsistency(tx, userId, from),
+      doneBeforeToday: Math.max(0, Number(doneToday[0]?.n ?? 1) - 1),
+      earnedToday: Number(earned?.s ?? 0),
+      goalLinked: inst.goalId !== null || inst.protectsGuard,
+    });
+    if (r.xp > 0) await tx.insert(t.xpLedger).values({ userId, amount: r.xp, reason: "atividade", instanceId: inst.id });
+
+    /* first check-in of the day: comeback bonus after a pause (camp day forgiven) */
+    let comeback = 0;
+    const [prev] = await tx.select({ day: t.checkins.day }).from(t.checkins).where(and(eq(t.checkins.userId, userId), lt(t.checkins.day, date))).orderBy(desc(t.checkins.day)).limit(1);
+    const inserted = await tx.insert(t.checkins).values({ userId, day: date }).onConflictDoNothing().returning({ day: t.checkins.day });
+    if (inserted.length && prev) {
+      comeback = comebackBonus(prev.day, date);
+      if (comeback > 0) await tx.insert(t.xpLedger).values({ userId, amount: Math.min(comeback, COMEBACK_BONUS_XP), reason: "retomada" });
+    }
+    return { ok: true as const, xp: r.xp, comeback, ...(r.reason ? { reason: r.reason } : {}), total: await totalXp(tx, userId) };
+  });
+}
+
+export async function skipInstance(db: Db, userId: string, instanceId: string) {
+  const rows = await db
+    .update(t.activityInstances)
+    .set({ status: "skipped" })
+    .where(and(eq(t.activityInstances.id, instanceId), eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "scheduled")))
+    .returning({ id: t.activityInstances.id });
+  return rows.length > 0;
+}
+
+export async function saveReflection(db: Db, userId: string, date: string, text: string) {
+  await db.insert(t.checkins).values({ userId, day: date, reflection: text }).onConflictDoUpdate({ target: [t.checkins.userId, t.checkins.day], set: { reflection: text } });
+}
+
+/** Planned vs done in the last 7 local days, for the weekly consistency shown on the today screen. */
+export async function weekSummary(db: Db, userId: string, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const rows = await instancesBetween(db, userId, dayRange(addDays(date, -6), tz).from, dayRange(date, tz).to);
+  return { planned: rows.length, done: rows.filter((r) => r.status === "done").length };
+}
+
+/** What the game shows: real level and XP, and the XP earned since the last visit (marker moved atomically). */
+export async function gameLife(db: Db, userId: string, tz: string) {
+  const week = await weekSummary(db, userId, tz);
+  return db.transaction(async (tx) => {
+    const [p] = await tx.select({ seen: t.profiles.gameXpSeen }).from(t.profiles).where(eq(t.profiles.userId, userId)).for("update");
+    const xp = await totalXp(tx, userId);
+    const gainedXp = Math.max(0, xp - (p?.seen ?? 0));
+    if (gainedXp > 0) await tx.update(t.profiles).set({ gameXpSeen: xp }).where(eq(t.profiles.userId, userId));
+    return { xp, gainedXp, weekDone: week.done, weekPlanned: week.planned };
+  });
+}
