@@ -25,7 +25,7 @@ export async function guarded(fn: () => Promise<{ error?: string } | void | unde
 }
 
 /* ---------------------------------------------------------------- 1. agreement */
-export function Agreement() {
+export function Agreement({ ai = false }: { ai?: boolean }) {
   const [pending, start] = useTransition();
   const [err, setErr] = useState<string>();
   const router = useRouter();
@@ -36,7 +36,7 @@ export function Agreement() {
       <div className="panel stack">
         <p className="lead"><b>Você decide tudo; eu proponho.</b> Nenhuma meta, visão ou plano entra sem o seu aceite.</p>
         <p className="lead"><b>Não sou terapia.</b> Se a conversa tocar em sofrimento sério, eu mostro onde buscar ajuda.</p>
-        <p className="lead"><b>Seus dados são só seus.</b> Nenhuma outra pessoa vê suas respostas. Para formular as perguntas, elas passam por um serviço de IA (Anthropic), só para isso. Você pode baixar ou apagar tudo na sua conta.</p>
+        <p className="lead"><b>Seus dados são só seus.</b> Nenhuma outra pessoa vê suas respostas.{ai ? " Para formular as perguntas, elas passam por um serviço de IA (Anthropic), só para isso." : " As perguntas são formuladas pelas regras do próprio app; nada do que você escreve sai daqui."} Você pode baixar ou apagar tudo na sua conta.</p>
         <p className="lead"><b>Tudo que eu concluir sobre você vai citar as suas palavras.</b> Se eu não tiver uma frase sua, não concluo.</p>
       </div>
       <div className="grow" />

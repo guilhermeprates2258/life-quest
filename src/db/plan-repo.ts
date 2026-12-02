@@ -8,6 +8,8 @@ import type { Routine } from "@/domain/capacity";
 import type { ActivityDraft, GoalDraft, VisionDraft } from "@/domain/plan";
 import { addDays, localDay, zonedInstant } from "@/domain/plan";
 import { comebackBonus, xpFor, COMEBACK_BONUS_XP, type Difficulty } from "@/domain/progression";
+import { canCheckIn, creditedMinutes, weekStart, type Obstacle } from "@/domain/review";
+import { checkWeek, weekSlots } from "@/domain/plan";
 import { microByKey } from "@/domain/taxonomy";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -137,6 +139,8 @@ export async function instancesBetween(db: Db | Tx, userId: string, from: Date, 
       protectsGuard: t.activities.protectsGuard,
       anchor: t.activities.anchor,
       minimumVersion: t.activities.minimumVersion,
+      doneVersion: t.activityInstances.doneVersion,
+      skipReason: t.activityInstances.skipReason,
     })
     .from(t.activityInstances)
     .innerJoin(t.activities, eq(t.activities.id, t.activityInstances.activityId))
@@ -182,10 +186,10 @@ export async function completeInstance(db: Db, userId: string, instanceId: strin
     if (inst.status !== "scheduled") return { ok: false as const, error: "Essa atividade já foi registrada." };
     const { date } = localDay(now, tz);
     const instDay = localDay(new Date(inst.start), tz).date;
-    if (instDay !== date) return { ok: false as const, error: "Só dá para registrar as atividades de hoje." };
+    if (!canCheckIn(instDay, date)) return { ok: false as const, error: "Dá para registrar só as atividades de hoje e de ontem." };
     const { from, to } = dayRange(date, tz);
 
-    await tx.update(t.activityInstances).set({ status: "done", doneAt: now }).where(eq(t.activityInstances.id, inst.id));
+    await tx.update(t.activityInstances).set({ status: "done", doneAt: now, doneVersion: version }).where(eq(t.activityInstances.id, inst.id));
 
     const doneToday = await tx
       .select({ n: sql<string>`count(*)` })
@@ -220,10 +224,14 @@ export async function completeInstance(db: Db, userId: string, instanceId: strin
   });
 }
 
-export async function skipInstance(db: Db, userId: string, instanceId: string) {
+/** "Hoje não", with the optional reason. Like the check-in, only today's and yesterday's activities. */
+export async function skipInstance(db: Db, userId: string, instanceId: string, reason: Obstacle | null, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const [inst] = await db.select({ start: sql<string>`lower(${t.activityInstances.slot})` }).from(t.activityInstances).where(and(eq(t.activityInstances.id, instanceId), eq(t.activityInstances.userId, userId)));
+  if (!inst || !canCheckIn(localDay(new Date(inst.start), tz).date, date)) return false;
   const rows = await db
     .update(t.activityInstances)
-    .set({ status: "skipped" })
+    .set({ status: "skipped", skipReason: reason })
     .where(and(eq(t.activityInstances.id, instanceId), eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "scheduled")))
     .returning({ id: t.activityInstances.id });
   return rows.length > 0;
@@ -250,4 +258,92 @@ export async function gameLife(db: Db, userId: string, tz: string) {
     if (gainedXp > 0) await tx.update(t.profiles).set({ gameXpSeen: xp }).where(eq(t.profiles.userId, userId));
     return { xp, gainedXp, weekDone: week.done, weekPlanned: week.planned };
   });
+}
+
+/* ---------------------------------------------------------------- rolling schedule */
+/** The confirmed week repeats: whenever the app is opened, the next 7 days are filled with the confirmed
+    activities that are missing (never in the past, never twice, never on top of something already there).
+    Activities added after the last confirmation wait until the week is confirmed again. */
+export async function ensureScheduled(db: Db, userId: string, now = new Date()): Promise<number> {
+  const s = await planSnapshot(db, userId);
+  if (!s.planConfirmedAt || !s.routine) return 0;
+  const confirmed = s.activities.filter((a) => a.createdAt <= s.planConfirmedAt!);
+  if (!confirmed.length) return 0;
+  const acts = confirmed.map((a) => ({ ...a, period: a.period as "manha" | "tarde" | "noite" | "qualquer", difficulty: a.difficulty as Difficulty, anchor: a.anchor ?? "", minimumVersion: a.minimumVersion ?? "" }));
+  const { date } = localDay(now, s.timezone);
+  const slots = weekSlots(checkWeek(acts, s.routine, s.guard), date, s.timezone, now);
+  if (!slots.length) return 0;
+  return db.transaction(async (tx) => {
+    /* one scheduler per person at a time: two tabs opening the app never insert the same day twice */
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+    const existing = await tx
+      .select({ activityId: t.activityInstances.activityId, start: sql<string>`lower(${t.activityInstances.slot})`, end: sql<string>`upper(${t.activityInstances.slot})` })
+      .from(t.activityInstances)
+      .where(and(eq(t.activityInstances.userId, userId), inArray(t.activityInstances.status, ["scheduled", "done", "skipped"]), sql`upper(${t.activityInstances.slot}) > ${dayRange(date, s.timezone).from.toISOString()}::timestamptz`));
+    const have = new Set(existing.map((e) => e.activityId + "|" + localDay(new Date(e.start), s.timezone).date));
+    const busy = existing.map((e) => [new Date(e.start).getTime(), new Date(e.end).getTime()] as const);
+    const missing = slots.filter((x) => !have.has(x.activityId + "|" + localDay(x.start, s.timezone).date) && !busy.some(([a, b]) => x.start.getTime() < b && a < x.end.getTime()));
+    if (!missing.length) return 0;
+    await tx.insert(t.activityInstances).values(missing.map((x) => ({ userId, activityId: x.activityId, slot: `[${x.start.toISOString()},${x.end.toISOString()})` })));
+    return missing.length;
+  });
+}
+
+/* ---------------------------------------------------------------- check-in screen */
+/** Yesterday's and today's activities: pending ones to register, registered ones to show. */
+export async function checkinDays(db: Db, userId: string, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const yesterday = addDays(date, -1);
+  const rows = await instancesBetween(db, userId, dayRange(yesterday, tz).from, dayRange(date, tz).to);
+  const [checkin] = await db.select().from(t.checkins).where(and(eq(t.checkins.userId, userId), eq(t.checkins.day, date)));
+  const byDay = (d: string) => rows.filter((r) => localDay(r.start, tz).date === d);
+  return { date, yesterday, today: byDay(date), yesterdayItems: byDay(yesterday), reflection: checkin?.reflection ?? null };
+}
+
+/* ---------------------------------------------------------------- goals */
+/** Every 1-year goal with its real progress: credited hours, this week's consistency and its activities. */
+export async function goalsOverview(db: Db, userId: string, tz: string, now = new Date()) {
+  const s = await planSnapshot(db, userId);
+  const done = await db
+    .select({ goalId: t.activities.goalId, durationMin: t.activities.durationMin, version: t.activityInstances.doneVersion })
+    .from(t.activityInstances)
+    .innerJoin(t.activities, eq(t.activities.id, t.activityInstances.activityId))
+    .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "done")));
+  const { date } = localDay(now, tz);
+  const week = await instancesBetween(db, userId, dayRange(weekStart(date), tz).from, dayRange(addDays(weekStart(date), 6), tz).to);
+  return {
+    vision: s.vision,
+    focus: s.focus,
+    guard: s.guard,
+    goals: s.goals.map((g) => ({
+      ...g,
+      doneMinutes: done.filter((d) => d.goalId === g.id).reduce((m, d) => m + creditedMinutes(d.durationMin, d.version), 0),
+      weekPlanned: week.filter((w) => w.goalId === g.id).length,
+      weekDone: week.filter((w) => w.goalId === g.id && w.status === "done").length,
+      activities: s.activities.filter((a) => a.goalId === g.id).map((a) => ({ id: a.id, title: a.title, durationMin: a.durationMin, days: a.days })),
+    })),
+    guardActivities: s.activities.filter((a) => a.protectsGuard).map((a) => ({ id: a.id, title: a.title, microKey: a.microKey, days: a.days })),
+  };
+}
+
+/* ---------------------------------------------------------------- the week and its review */
+export async function weekView(db: Db, userId: string, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const start = weekStart(date);
+  const rows = await instancesBetween(db, userId, dayRange(start, tz).from, dayRange(addDays(start, 6), tz).to);
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+    const d = addDays(start, i);
+    return { date: d, items: rows.filter((r) => localDay(r.start, tz).date === d) };
+  });
+  const [review] = await db.select().from(t.weeklyReviews).where(and(eq(t.weeklyReviews.userId, userId), eq(t.weeklyReviews.weekStart, start)));
+  return { today: date, weekStart: start, days, planned: rows.length, done: rows.filter((r) => r.status === "done").length, rows, review: review ?? null };
+}
+
+export async function saveWeeklyReview(
+  db: Db,
+  userId: string,
+  r: { weekStart: string; planned: number; done: number; goalId: string | null; want: number | null; ifEasy: boolean | null; obstacle: Obstacle | null; cause: number | null; agreed: boolean | null; note: string | null },
+) {
+  const row = { planned: r.planned, done: r.done, goalId: r.goalId, want: r.want, ifEasy: r.ifEasy, obstacle: r.obstacle, cause: r.cause, agreed: r.agreed, note: r.note };
+  await db.insert(t.weeklyReviews).values({ userId, weekStart: r.weekStart, ...row }).onConflictDoUpdate({ target: [t.weeklyReviews.userId, t.weeklyReviews.weekStart], set: row });
 }

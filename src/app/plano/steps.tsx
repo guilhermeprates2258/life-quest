@@ -47,9 +47,10 @@ function Scale7({ value, onPick, label, low, high }: { value: number; onPick: (n
 }
 
 /* ---------------------------------------------------------------- 1. Life Vision */
-export function VisionStep({ seed, quotes }: { seed: { portrait: string; values: string[]; feared: string }; quotes: string[] }) {
+export function VisionStep({ seed, quotes, identities, doneHref }: { seed: { portrait: string; values: string[]; feared: string }; quotes: string[]; identities?: Record<AxisKey, string>; doneHref?: string }) {
+  const router = useRouter();
   const [portrait, setPortrait] = useState(seed.portrait);
-  const [ids, setIds] = useState<Record<AxisKey, string>>({ SAUDE: "", RELACOES: "", PESSOAL: "", PROFISSIONAL: "" });
+  const [ids, setIds] = useState<Record<AxisKey, string>>(identities ?? { SAUDE: "", RELACOES: "", PESSOAL: "", PROFISSIONAL: "" });
   const [values, setValues] = useState<string[]>([seed.values[0] ?? "", seed.values[1] ?? "", seed.values[2] ?? ""]);
   const [feared, setFeared] = useState(seed.feared);
   const [recognition, setRecognition] = useState(0);
@@ -100,7 +101,7 @@ export function VisionStep({ seed, quotes }: { seed: { portrait: string; values:
         {recognition > 0 && recognition < 5 && <p className="small">Abaixo de 5: o que está estranho? Reescreva só esse trecho e avalie de novo.</p>}
       </div>
       <Err err={err} />
-      <button className="btn" disabled={pending || !recognition || !plausibility} onClick={() => run(() => P.saveVision({ portrait, identities: ids, values, feared, recognition, plausibility }))}>
+      <button className="btn" disabled={pending || !recognition || !plausibility} onClick={() => run(() => P.saveVision({ portrait, identities: ids, values, feared, recognition, plausibility }), doneHref ? () => router.push(doneHref) : undefined)}>
         {pending ? "Salvando…" : "Aprovar minha visão"}
       </button>
     </>
@@ -205,7 +206,8 @@ const MOTIVES = [
   ["intrinsic", "Porque eu gosto, me interessa"],
 ] as const;
 
-export function GoalStep({ microKey, position, total, routine, guardCount, existing, visionValues }: { microKey: string; position: number; total: number; routine: Routine; guardCount: number; existing: GoalInit | null; visionValues: string[] }) {
+export function GoalStep({ microKey, position, total, routine, guardCount, existing, visionValues, doneHref }: { microKey: string; position: number; total: number; routine: Routine; guardCount: number; existing: GoalInit | null; visionValues: string[]; doneHref?: string }) {
+  const router = useRouter();
   const m = microByKey(microKey)!;
   const [g, setG] = useState({
     title: existing?.title ?? "",
@@ -224,7 +226,7 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
   const motivesDone = Object.values(motives).every((x) => x > 0);
   const sc = motivesDone ? selfConcordance(motives) : null;
   const bad = (f: string) => err?.field === f;
-  const submit = (priceDecision: "aceito" | "outra_rota") => run(() => P.saveGoal({ microKey, ...g, motives, priceDecision }));
+  const submit = (priceDecision: "aceito" | "outra_rota") => run(() => P.saveGoal({ microKey, ...g, motives, priceDecision }), doneHref && priceDecision === "aceito" ? () => router.push(doneHref) : undefined);
   return (
     <>
       <span className="tag" style={{ ["--c" as string]: AXES[m.axis].color }}>Meta {position} de {total} · {m.display}</span>

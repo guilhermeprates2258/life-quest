@@ -143,3 +143,45 @@ footer.legal { color: var(--muted); font-size: 12px; text-align: center; }
 .check[data-ok="true"] b { color: var(--ok); }
 .check[data-ok="false"] b { color: var(--danger); }
 .xp { font: 700 28px var(--display); color: #fff; }
+
+/* ---------------------------------------------------------------- app shell: bottom tabs (portrait, thumb reach) */
+.shell.app { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+@media (min-width: 560px) { .shell.app { margin-bottom: 96px; } }
+.tabbar { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 20; width: min(460px, 100%);
+  display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  background: rgba(7, 10, 22, .97); border-top: 2px solid var(--neo-d); box-shadow: 0 -8px 24px rgba(0, 0, 0, .45); }
+.tab { display: grid; justify-items: center; gap: 3px; padding: 6px 0 4px; min-height: 52px; color: var(--muted); text-decoration: none; font: 400 10px/1 var(--pix); letter-spacing: .08em; text-transform: uppercase; }
+.tab[aria-current="page"] { color: var(--neo); }
+.tab[aria-current="page"] svg { filter: drop-shadow(0 0 6px rgba(99, 230, 255, .55)); }
+.pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.pagehead h1 { font-size: 28px; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.seg button { min-height: 44px; border: 2px solid var(--line); background: #0b1128; color: var(--ink2); font: 700 13px var(--display); cursor: pointer; padding: 4px; }
+.seg button[aria-pressed="true"][data-v="completa"] { border-color: var(--ok); color: #fff; background: #12301f; }
+.seg button[aria-pressed="true"][data-v="minima"] { border-color: var(--neo); color: #fff; background: #0f2a44; }
+.seg button[aria-pressed="true"][data-v="nao"] { border-color: var(--muted); color: #fff; background: #1d2240; }
+.reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.reasons button { border: 1px solid var(--line); background: transparent; color: var(--ink2); font: 400 13px var(--body); padding: 6px 10px; cursor: pointer; min-height: 36px; }
+.reasons button[aria-pressed="true"] { border-color: var(--amber); color: #fff; background: #2a1f0c; }
+.meter { height: 10px; background: #0a1022; border: 1px solid var(--line); position: relative; }
+.meter i { position: absolute; inset: 0 auto 0 0; width: var(--p, 0%); background: var(--c, var(--neo)); }
+.daystrip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.daystrip a, .daystrip div { display: grid; justify-items: center; gap: 2px; padding: 6px 0; border: 2px solid var(--line); color: var(--ink2); text-decoration: none; font: 400 11px var(--pix); }
+.daystrip [data-today="true"] { border-color: var(--neo); color: #fff; }
+.daystrip b { font: 700 15px var(--display); }
+.dots { display: flex; gap: 2px; min-height: 6px; }
+.dots i { width: 6px; height: 6px; background: var(--line); }
+.dots i[data-st="done"] { background: var(--ok); }
+.dots i[data-st="skipped"] { background: var(--muted); }
+.goal { display: grid; gap: 8px; border: 2px solid var(--line); border-left: 6px solid var(--c, var(--neo)); background: var(--panel); padding: 12px; }
+.goal h3 { margin: 0; font: 700 18px/1.2 var(--display); color: #fff; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.world { position: fixed; inset: 0 0 calc(66px + env(safe-area-inset-bottom)) 0; width: 100%; height: calc(100dvh - 66px - env(safe-area-inset-bottom)); border: 0; display: block; background: #000; }
+@media (min-width: 560px) { .world { left: 50%; transform: translateX(-50%); width: 460px; } }
+/* the app is used upright; a phone turned sideways gets a gentle nudge instead of a broken layout */
+.rotate { display: none; }
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .rotate { display: grid; place-items: center; position: fixed; inset: 0; z-index: 100; background: var(--bg); color: var(--fg); text-align: center; padding: 24px; font: 700 20px var(--display); }
+}

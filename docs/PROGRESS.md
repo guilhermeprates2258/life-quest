@@ -4,9 +4,9 @@ Persistent record so work can resume in any session. Newest entry first.
 
 ## Current state
 
-- **Phase:** 7 — consolidation done (`docs/product/FINAL-REPORT.md`, deliverables B–H). Cycles 1–3 complete.
+- **Phase:** post-consolidation — app screens, portrait game and installable app (see the 2026-12-02 entry).
 - **Branch:** `app-foundation` (PR #2 into `main`).
-- **Next exact action:** deploy (needs the owner's Vercel and Postgres accounts), then roadmap item 2 (milestones and the double gate).
+- **Next exact action:** the owner follows `docs/DEPLOY.md` (Vercel + Neon, free); then roadmap item 2 (milestones and the double gate).
 
 ## How to run it locally
 
@@ -23,6 +23,31 @@ python3 e2e/onboarding.py && python3 e2e/personas.py   # need the server above r
 ```
 
 Without `ANTHROPIC_API_KEY` the Discovery runs on the deterministic rules (questions from the code, signals from literal quotes). With it, the model proposes and the code validates.
+
+## 2026-12-02 — App screens, portrait, installable and free to publish
+
+Asked: upright app, the game in portrait, check-in screens, a screen to see goals, a free solution (App Store if possible), no Anthropic key.
+
+Done:
+- **Navigation:** bottom tab bar (Hoje · Semana · Metas · Mundo · Eu), described in `docs/product/APP-SCREENS.md`.
+- **Check-in:** an end-of-day screen (done / 2 min / not done + reason, today and yesterday), with the reason and version stored.
+- **Weekly view and review:** consistency per goal; a 3-question diagnosis with a visible, correctable hypothesis when a goal stalls.
+- **Goals:** a tab with real progress (credited hours, framing switches at 50%); rewrite the vision; edit a goal.
+- **Profile:** a tab with the hero, the level and the Balance Wheel chart.
+- **The week rolls forward on its own** (it used to stop after the first 7 days).
+- **Game:** portrait in-app mode inside the World tab (touch panning, compact HUD); only the game can be framed, and only by the app.
+- **PWA:**
+  - manifest (portrait, standalone) and pixel-art icons;
+  - a service worker for static files only, plus an offline page;
+  - install instructions in the profile tab;
+  - a "turn your phone" notice in landscape.
+- **Without the AI key:** the privacy copy says nothing leaves the app when no key is set.
+- **Free deploy guide:** `docs/DEPLOY.md` (Vercel Hobby + Neon Free; migrations through the direct connection).
+- **App Store:** US$ 99/year, no free route; Google Play US$ 25 once. Documented.
+
+Verified: 114 Vitest tests; e2e 51/51 (incl. iPhone emulation and landscape); personas 9/9.
+
+Next: the owner creates the Vercel and Neon accounts and deploys (docs/DEPLOY.md); then quarterly milestones and the double gate.
 
 ## 2026-11-26 — Cycle 3 (excellence) and consolidation
 

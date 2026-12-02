@@ -6,9 +6,11 @@ import { requireUser } from "@/auth/session";
 import { db } from "@/db/client";
 import * as repo from "@/db/repo";
 import * as plan from "@/db/plan-repo";
+import { diagnose, isObstacle } from "@/domain/review";
 import { checkWeek, isTimeZone, localDay, validateActivity, validateFocusGuard, validateGoal, validateRoutine, validateVision, weekSlots } from "@/domain/plan";
 
 type Result = { error?: string; field?: string } | undefined;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 async function ready() {
   const u = await requireUser();
@@ -23,6 +25,7 @@ export async function saveVision(input: unknown): Promise<Result> {
   if (!v.ok) return { error: v.message, field: v.field };
   await plan.saveVision(db(), u.userId, v.vision);
   revalidatePath("/plano");
+  revalidatePath("/metas");
   return undefined;
 }
 
@@ -52,6 +55,7 @@ export async function saveGoal(input: unknown): Promise<Result> {
   if (!v.ok) return { error: v.message, field: v.field };
   await plan.saveGoal(db(), u.userId, v.goal, v.selfConcordance);
   revalidatePath("/plano");
+  revalidatePath("/metas");
   return undefined;
 }
 
@@ -98,19 +102,65 @@ export async function confirmWeek(): Promise<Result> {
 /* ---------------------------------------------------------------- today */
 export async function complete(instanceId: unknown, version: unknown) {
   const u = await ready();
-  if (typeof instanceId !== "string" || !/^[0-9a-f-]{36}$/.test(instanceId)) return { ok: false as const, error: "Atividade inválida." };
+  if (typeof instanceId !== "string" || !UUID.test(instanceId)) return { ok: false as const, error: "Atividade inválida." };
   const s = await plan.planSnapshot(db(), u.userId);
   const r = await plan.completeInstance(db(), u.userId, instanceId, version === "minima" ? "minima" : "completa", s.timezone);
   revalidatePath("/hoje");
   return r;
 }
 
-export async function skip(instanceId: unknown): Promise<Result> {
+export async function skip(instanceId: unknown, reason?: unknown): Promise<Result> {
   const u = await ready();
-  if (typeof instanceId !== "string" || !/^[0-9a-f-]{36}$/.test(instanceId)) return { error: "Atividade inválida." };
-  await plan.skipInstance(db(), u.userId, instanceId);
+  if (typeof instanceId !== "string" || !UUID.test(instanceId)) return { error: "Atividade inválida." };
+  const s = await plan.planSnapshot(db(), u.userId);
+  await plan.skipInstance(db(), u.userId, instanceId, isObstacle(reason) ? reason : null, s.timezone);
   revalidatePath("/hoje");
   return undefined;
+}
+
+/** The end-of-day check-in: every pending activity of today and yesterday in one go, plus the optional sentence.
+    Each entry goes through the same locked, append-only path as a single tap. */
+export async function submitCheckin(entries: unknown, reflection: unknown) {
+  const u = await ready();
+  if (!Array.isArray(entries) || entries.length > 40) return { ok: false as const, error: "Check-in inválido." };
+  const s = await plan.planSnapshot(db(), u.userId);
+  let xp = 0, comeback = 0, done = 0, skipped = 0;
+  for (const e of entries as { id?: unknown; status?: unknown; reason?: unknown }[]) {
+    if (typeof e?.id !== "string" || !UUID.test(e.id)) continue;
+    if (e.status === "completa" || e.status === "minima") {
+      const r = await plan.completeInstance(db(), u.userId, e.id, e.status, s.timezone);
+      if (r.ok) { xp += r.xp; comeback += r.comeback; done++; }
+    } else if (e.status === "nao") {
+      if (await plan.skipInstance(db(), u.userId, e.id, isObstacle(e.reason) ? e.reason : null, s.timezone)) skipped++;
+    }
+  }
+  const text = String(reflection ?? "").replace(/\s+/g, " ").trim();
+  if (text.length >= 2) await plan.saveReflection(db(), u.userId, localDay(new Date(), s.timezone).date, text.slice(0, 280));
+  revalidatePath("/hoje");
+  revalidatePath("/semana");
+  revalidatePath("/metas");
+  return { ok: true as const, xp, comeback, done, skipped, heavy: (entries as { reason?: unknown }[]).some((e) => e?.reason === "vida_pesada") };
+}
+
+/* ---------------------------------------------------------------- weekly review */
+export async function saveReview(input: unknown): Promise<{ error?: string; cause?: number }> {
+  const u = await ready();
+  const d = (input ?? {}) as Record<string, unknown>;
+  const s = await plan.planSnapshot(db(), u.userId);
+  const w = await plan.weekView(db(), u.userId, s.timezone);
+  const goal = typeof d.goalId === "string" ? s.goals.find((g) => g.id === d.goalId) ?? null : null;
+  let cause: number | null = null;
+  const want = d.want === undefined || d.want === null ? null : Number(d.want);
+  const ifEasy = typeof d.ifEasy === "boolean" ? d.ifEasy : null;
+  const obstacle = isObstacle(d.obstacle) ? d.obstacle : null;
+  if (goal) {
+    if (want === null || !Number.isInteger(want) || want < 0 || want > 10 || ifEasy === null || !obstacle) return { error: "Responda as três perguntas." };
+    cause = typeof d.cause === "number" && d.cause >= 1 && d.cause <= 8 ? d.cause : diagnose({ want, ifEasy, obstacle, selfConcordance: goal.selfConcordance });
+  }
+  const note = String(d.note ?? "").replace(/\s+/g, " ").trim().slice(0, 280) || null;
+  await plan.saveWeeklyReview(db(), u.userId, { weekStart: w.weekStart, planned: w.planned, done: w.done, goalId: goal?.id ?? null, want: goal ? want : null, ifEasy: goal ? ifEasy : null, obstacle: goal ? obstacle : null, cause, agreed: goal ? d.agreed !== false : null, note });
+  revalidatePath("/semana");
+  return cause ? { cause } : {};
 }
 
 export async function saveReflection(text: unknown): Promise<Result> {

@@ -16,6 +16,8 @@ const BASE = {
   "font-src": "'self'",
   "img-src": "'self' data: blob:",
   "connect-src": "'self'",
+  "worker-src": "'self'",
+  "manifest-src": "'self'",
   "object-src": "'none'",
   "base-uri": "'none'",
   "form-action": "'self'",
@@ -36,5 +38,6 @@ export function inlineScriptHashes(html: string): string[] {
 }
 
 export function gameCsp(html: string): string {
-  return join({ ...BASE, "script-src": inlineScriptHashes(html).join(" ") || "'none'" });
+  /* the game is shown inside the app's World tab, so only this same site may frame it */
+  return join({ ...BASE, "script-src": inlineScriptHashes(html).join(" ") || "'none'", "frame-ancestors": "'self'" });
 }

@@ -67,7 +67,7 @@ d("plan and check-in", () => {
     const [inst] = await db.select().from(schema.activityInstances);
     expect(await plan.completeInstance(db, a, inst!.id, "completa", TZ, now)).toMatchObject({ ok: false });
     expect(await plan.completeInstance(db, b, inst!.id, "completa", TZ, now)).toMatchObject({ ok: false, error: "Atividade não encontrada." });
-    expect(await plan.skipInstance(db, b, inst!.id)).toBe(false);
+    expect(await plan.skipInstance(db, b, inst!.id, null, TZ, now)).toBe(false);
   });
 
   it("an activity without a goal earns no XP, but still counts as done", async () => {
@@ -119,6 +119,77 @@ d("plan and check-in", () => {
     await plan.confirmPlan(db, a, [future("2030-01-01"), future("2030-01-02")]);
     const statuses = (await db.select().from(schema.activityInstances)).map((i) => i.status).sort();
     expect(statuses).toEqual(["cancelled", "scheduled", "scheduled"]);
+  });
+
+  it("yesterday can still be checked in (\"esqueci de marcar\"); the day before cannot", async () => {
+    const a = await user();
+    const act = await activity(a, (await goal(a)).id);
+    await plan.confirmPlan(db, a, [
+      { activityId: act.id, start: zonedInstant("2026-11-25", 420, TZ), end: zonedInstant("2026-11-25", 450, TZ) },
+      { activityId: act.id, start: zonedInstant("2026-11-24", 420, TZ), end: zonedInstant("2026-11-24", 450, TZ) },
+    ]);
+    const rows = await db.select({ id: schema.activityInstances.id, start: sql<string>`lower(${schema.activityInstances.slot})` }).from(schema.activityInstances);
+    const y = rows.find((r) => new Date(r.start).toISOString().startsWith("2026-11-25"))!;
+    const old = rows.find((r) => new Date(r.start).toISOString().startsWith("2026-11-24"))!;
+    expect(await plan.completeInstance(db, a, y.id, "minima", TZ, now)).toMatchObject({ ok: true });
+    expect(await plan.completeInstance(db, a, old.id, "completa", TZ, now)).toMatchObject({ ok: false });
+    expect(await plan.skipInstance(db, a, old.id, "esqueci", TZ, now)).toBe(false);
+    const [done] = await db.select().from(schema.activityInstances).where(eq(schema.activityInstances.id, y.id));
+    expect(done!.doneVersion).toBe("minima");
+  });
+
+  it("a skipped activity keeps the reason; unknown reasons are refused by the database", async () => {
+    const a = await user();
+    const act = await activity(a, (await goal(a)).id);
+    await plan.confirmPlan(db, a, [{ activityId: act.id, ...slotToday(11 * 60) }]);
+    const [inst] = await db.select().from(schema.activityInstances);
+    expect(await plan.skipInstance(db, a, inst!.id, "deixei_depois", TZ, now)).toBe(true);
+    const [row] = await db.select().from(schema.activityInstances);
+    expect(row!.skipReason).toBe("deixei_depois");
+    await pgFails(db.update(schema.activityInstances).set({ skipReason: "preguica" }));
+  });
+
+  it("the confirmed week rolls forward: missing days are filled once, never in the past, never twice", async () => {
+    const a = await user();
+    const g = await goal(a);
+    await db.insert(schema.routines).values({ userId: a, sleepStart: "23:00", sleepEnd: "07:00", workHours: 8, workStart: "09:00", studyHours: 0, commuteHours: 1, careHours: 1, stress: "medio" });
+    await plan.saveFocusGuard(db, a, ["saude_fisica:exercicios"], ["esfera_intima:familiar"]);
+    const act = await activity(a, g.id);
+    await db.update(schema.activities).set({ days: 127, period: "noite" }).where(eq(schema.activities.id, act.id));
+    await db.update(schema.profiles).set({ timezone: TZ, planConfirmedAt: new Date() }).where(eq(schema.profiles.userId, a));
+    const n1 = await plan.ensureScheduled(db, a, now);
+    expect(n1).toBe(7); // today 12:00 local, evening slot still ahead → 7 days
+    const [n2, n3] = await Promise.all([plan.ensureScheduled(db, a, now), plan.ensureScheduled(db, a, now)]);
+    expect(n2 + n3).toBe(0);
+    const later = new Date(now.getTime() + 3 * 86_400_000);
+    expect(await plan.ensureScheduled(db, a, later)).toBe(3);
+    /* an activity added after the confirmation waits for the next confirmation */
+    const extra = await activity(a, g.id);
+    await db.update(schema.activities).set({ createdAt: new Date(Date.now() + 60_000) }).where(eq(schema.activities.id, extra.id));
+    expect(await plan.ensureScheduled(db, a, new Date(now.getTime() + 4 * 86_400_000))).toBe(1);
+    const rows = await db.select().from(schema.activityInstances).where(eq(schema.activityInstances.activityId, extra.id));
+    expect(rows).toHaveLength(0);
+  });
+
+  it("goal progress credits 2 minutes for the short version; the weekly review is one per week", async () => {
+    const a = await user();
+    const g = await goal(a);
+    await db.update(schema.goals).set({ estimatedHours: 10 }).where(eq(schema.goals.id, g.id));
+    const act = await activity(a, g.id);
+    await plan.confirmPlan(db, a, [{ activityId: act.id, ...slotToday(7 * 60) }, { activityId: act.id, ...slotToday(8 * 60) }]);
+    const insts = await db.select().from(schema.activityInstances);
+    await plan.completeInstance(db, a, insts[0]!.id, "completa", TZ, now);
+    await plan.completeInstance(db, a, insts[1]!.id, "minima", TZ, now);
+    const o = await plan.goalsOverview(db, a, TZ, now);
+    expect(o.goals[0]).toMatchObject({ doneMinutes: 32, weekPlanned: 2, weekDone: 2 });
+    const base = { weekStart: "2026-11-22", planned: 2, done: 2, goalId: g.id, want: 8, ifEasy: true, obstacle: "esqueci" as const, cause: 7, agreed: true, note: null };
+    await plan.saveWeeklyReview(db, a, base);
+    await plan.saveWeeklyReview(db, a, { ...base, cause: 5, agreed: false });
+    const reviews = await db.select().from(schema.weeklyReviews);
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({ cause: 5, agreed: false });
+    const b = await user("b@x.com");
+    expect(await pgFails(plan.saveWeeklyReview(db, b, base))).toMatch(/another person/);
   });
 
   it("the game is paid only for XP earned since the last visit", async () => {

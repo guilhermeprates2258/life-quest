@@ -223,8 +223,17 @@ export const activityInstances = pgTable(
     slot: tstzrange("slot").notNull(),
     status: text("status").notNull().default("scheduled"),
     doneAt: timestamp("done_at", { withTimezone: true }),
+    /** which version was done: the full one or the 2-minute one (both count for consistency) */
+    doneVersion: text("done_version"),
+    /** why it was not done, in the person's choice of words (methodology: "O que mais atrapalhou?") */
+    skipReason: text("skip_reason"),
   },
-  (t) => [index("inst_user").on(t.userId), check("inst_status", sql`${t.status} in ('scheduled','done','skipped','cancelled')`)],
+  (t) => [
+    index("inst_user").on(t.userId),
+    check("inst_status", sql`${t.status} in ('scheduled','done','skipped','cancelled')`),
+    check("inst_version", sql`${t.doneVersion} is null or ${t.doneVersion} in ('completa','minima')`),
+    check("inst_skip_reason", sql`${t.skipReason} is null or ${t.skipReason} in ('nao_sei_como','nao_consigo','tempo_energia','deixei_depois','esqueci','nao_importante','vida_pesada')`),
+  ],
 );
 
 /** Append-only: rows are never updated; they disappear only with the account. */
@@ -283,3 +292,30 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull(),
   windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
 });
+
+/** The weekly review: what was planned and done, and, when a goal stalled, the short diagnosis and the cause the
+    person agreed with (methodology: "Como o app descobre a causa"). One per person per week. */
+export const weeklyReviews = pgTable(
+  "weekly_reviews",
+  {
+    userId: userRef(),
+    /** local date of the Sunday that starts the week */
+    weekStart: date("week_start").notNull(),
+    planned: smallint("planned").notNull(),
+    done: smallint("done").notNull(),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    want: smallint("want"),
+    ifEasy: boolean("if_easy"),
+    obstacle: text("obstacle"),
+    cause: smallint("cause"),
+    agreed: boolean("agreed"),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.weekStart] }),
+    check("review_want", sql`${t.want} is null or ${t.want} between 0 and 10`),
+    check("review_cause", sql`${t.cause} is null or ${t.cause} between 1 and 8`),
+    check("review_note_len", sql`${t.note} is null or char_length(${t.note}) <= 280`),
+  ],
+);
