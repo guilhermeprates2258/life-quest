@@ -122,32 +122,40 @@ export function FocusStep({ scores, suggested, important, initialFocus, initialG
       setGuard((g) => (g.includes(k) ? g.filter((x) => x !== k) : g.length >= MAX_GUARD ? g : [...g, k]));
     }
   };
+  /* one mode at a time (Foco, then Guarda) and one tappable row per area: half the buttons of a two-chip row */
+  const [mode, setMode] = useState<"foco" | "guarda">(initialFocus.length && !initialGuard.length ? "guarda" : "foco");
+  const stateOf = (k: string) => (focus.includes(k) ? "foco" : guard.includes(k) ? "guarda" : "");
   return (
     <>
       <h1>Onde colocar <em>energia</em> e o que <em>proteger</em></h1>
-      <p className="small"><b>Foco</b> (até {MAX_FOCUS}): áreas que recebem metas e atividades. <b>Guarda</b> (até {MAX_GUARD}): áreas que você não vai sacrificar enquanto persegue o foco; cada uma recebe pelo menos uma atividade por semana.</p>
-      <p className="small">Foco {focus.length}/{MAX_FOCUS} · Guarda {guard.length}/{MAX_GUARD}</p>
-      <div className="stack">
+      <div className="mode" role="group" aria-label="O que você está escolhendo">
+        <button type="button" aria-pressed={mode === "foco"} onClick={() => setMode("foco")}>Foco {focus.length}/{MAX_FOCUS}</button>
+        <button type="button" aria-pressed={mode === "guarda"} onClick={() => setMode("guarda")}>Guarda {guard.length}/{MAX_GUARD}</button>
+      </div>
+      <p className="small">{mode === "foco" ? "Foco: as áreas que recebem metas e atividades agora. As sugeridas juntam o que importa para você com as notas mais baixas." : "Guarda: o que você não vai sacrificar enquanto persegue o foco. Cada uma recebe ao menos uma atividade por semana."}</p>
+      <div className="stack" style={{ gap: 14 }}>
         {AXIS_KEYS.map((a) => (
-          <div key={a} className="stack" style={{ gap: 6, ["--c" as string]: AXES[a].color }}>
-            <h3 style={{ margin: 0, color: AXES[a].color, font: "700 15px var(--display)" }}>{AXES[a].label}</h3>
-            {MICROS.filter((m) => m.axis === a).map((m) => (
-              <div key={m.key} className="panel" style={{ padding: 8, display: "grid", gap: 6 }}>
-                <div className="row" style={{ justifyContent: "space-between" }}>
-                  <span>{m.display} {important.includes(m.key) && <span className="tag">importa</span>} {suggested.includes(m.key) && <span className="tag" style={{ ["--c" as string]: "var(--amber)" }}>sugerida</span>}</span>
-                  <b style={{ font: "700 13px var(--pix)" }}>{scores[m.index]}</b>
-                </div>
-                <div className="pair">
-                  <button type="button" className="chip" aria-pressed={focus.includes(m.key)} onClick={() => toggle(m.key, "foco")} aria-label={`Foco: ${m.display}`}>Foco</button>
-                  <button type="button" className="chip" aria-pressed={guard.includes(m.key)} onClick={() => toggle(m.key, "guarda")} aria-label={`Guarda: ${m.display}`}>Guarda</button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <section key={a} aria-label={AXES[a].label}>
+            <h2 className="period" style={{ color: AXES[a].color }}>{AXES[a].label}</h2>
+            {MICROS.filter((m) => m.axis === a).map((m) => {
+              const st = stateOf(m.key);
+              return (
+                <button key={m.key} type="button" className="pick" data-st={st} aria-pressed={st === mode} aria-label={`${mode === "foco" ? "Foco" : "Guarda"}: ${m.display}, nota ${scores[m.index]}${st ? `, marcada como ${st}` : ""}`} onClick={() => toggle(m.key, mode)}>
+                  <span className="box" aria-hidden="true">{st === "foco" ? "F" : st === "guarda" ? "G" : ""}</span>
+                  <span>{m.display}{suggested.includes(m.key) && mode === "foco" && !st ? <span className="hint"> · sugerida</span> : important.includes(m.key) && !st ? <span className="hint" style={{ color: "var(--muted)" }}> · importa</span> : null}</span>
+                  <span className="score">{scores[m.index]}</span>
+                </button>
+              );
+            })}
+          </section>
         ))}
       </div>
       <Err err={err} />
-      <button className="btn" disabled={pending || !focus.length || !guard.length} onClick={() => run(() => P.saveFocusGuard(focus, guard))}>Continuar</button>
+      {mode === "foco" && !guard.length ? (
+        <button className="btn" disabled={!focus.length} onClick={() => { setMode("guarda"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Agora a guarda</button>
+      ) : (
+        <button className="btn" disabled={pending || !focus.length || !guard.length} onClick={() => run(() => P.saveFocusGuard(focus, guard))}>Continuar</button>
+      )}
     </>
   );
 }
@@ -311,7 +319,7 @@ export function WeekStep({ focus, guard, goals, activities, week, ceilingMin, we
                 <span className="small">{x.durationMin} min · {PERIOD_LABEL[x.period]} · {WEEKDAYS.filter((_, i) => x.days & (1 << i)).join(", ")}</span>
                 <span className="small">Depois de {x.anchor} · versão de 2 min: {x.minimumVersion}</span>
                 {out && <p className="err">Não cabe em pelo menos um dos dias. Diminua a duração, mude o período ou tire um dia.</p>}
-                <button className="btn ghost sm" disabled={pending} onClick={() => run(() => P.removeActivity(x.id))}>Remover</button>
+                <button className="linkbtn" disabled={pending} onClick={() => run(() => P.removeActivity(x.id))}>Remover</button>
               </div>
             );
           })}

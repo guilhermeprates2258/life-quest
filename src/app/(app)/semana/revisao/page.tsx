@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { db } from "@/db/client";
 import { weekView } from "@/db/plan-repo";
 import { stalled, weekMessage } from "@/domain/review";
@@ -19,15 +18,8 @@ export default async function Page() {
   const stuck = goals.filter((g) => stalled(g.planned, g.done)).sort((a, b) => a.done / a.planned - b.done / b.planned)[0] ?? null;
   return (
     <main className="shell app">
-      <div className="pagehead">
-        <div className="stack" style={{ gap: 4 }}>
-          <span className="kicker">{w.done} de {w.planned} nesta semana</span>
-          <h1>Revisão da semana</h1>
-        </div>
-        <Link href="/semana" className="small">Voltar</Link>
-      </div>
-      <p className="lead">{weekMessage(w.planned, w.done)}</p>
-      <ReviewForm goal={stuck} />
+      <h1 className="sr-only">Revisão da semana</h1>
+      <ReviewForm goal={stuck} summary={`${w.done} de ${w.planned} nesta semana. ${weekMessage(w.planned, w.done)}`} />
     </main>
   );
 }

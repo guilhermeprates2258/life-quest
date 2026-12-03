@@ -24,6 +24,21 @@ python3 e2e/onboarding.py && python3 e2e/personas.py   # need the server above r
 
 Without `ANTHROPIC_API_KEY` the Discovery runs on the deterministic rules (questions from the code, signals from literal quotes). With it, the model proposes and the code validates.
 
+## 2026-12-02 — UX overhaul from research
+
+Asked: the screens were visually polluted (Hoje, Check-in, Semana, the weekly review); act as UX/UI expert, research the best apps and what their users like and dislike, and apply it.
+
+Done:
+- Research and principles: `docs/product/UX-RESEARCH.md` (Streaks, Daylio, Finch, Productive, Habitica, Duolingo, Fabulous, Way of Life; UCL study on tracking apps; streak anxiety; progressive disclosure; Apple design tips).
+- Visual system: Inter for everything read or tapped; pixel font only for titles and numbers; hairlines instead of boxes; one primary action.
+- Hoje: progress ring, rows by period, one tap to complete; details, the 2-minute version and "hoje não" on demand.
+- Check-in and weekly review: one question per screen, with progress and back.
+- Semana: the strip selects one day; goals as compact rows; the review offered once.
+- Metas: details folded.
+- Foco e guarda: one mode at a time, one row per area.
+
+Verified: 114 Vitest; e2e 53/53; personas 9/9. The tour artifact is updated with before/after.
+
 ## 2026-12-02 — App screens, portrait, installable and free to publish
 
 Asked: upright app, the game in portrait, check-in screens, a screen to see goals, a free solution (App Store if possible), no Anthropic key.

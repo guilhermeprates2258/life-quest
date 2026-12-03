@@ -30,7 +30,7 @@ export default async function Page() {
     <main className="shell app">
       <div className="pagehead">
         <div className="stack" style={{ gap: 4 }}>
-          <span className="kicker">{o.readiness ? READINESS[o.readiness].label : "Jornada"}</span>
+          <span className="small">{o.readiness ? READINESS[o.readiness].label : "Jornada"}</span>
           <h1>{o.displayName ?? "Eu"}</h1>
         </div>
         {age && <span className="small">{age} anos</span>}
@@ -48,11 +48,11 @@ export default async function Page() {
       </div>
 
       {scores.length === 24 && (
-        <section className="panel stack" aria-labelledby="roda">
-          <span className="label" id="roda">Minha roda da vida</span>
+        <section className="stack" aria-labelledby="roda">
+          <h2 className="period" id="roda">Minha roda da vida</h2>
           <WheelChart scores={scores} focus={s.focus} guard={s.guard} />
-          <div className="grid2">
-            {AXIS_KEYS.map((a) => <div key={a} className="check"><span style={{ color: AXES[a].color }}>{AXES[a].label}</span><b>{avg(a).toFixed(1)}</b></div>)}
+          <div className="rows">
+            {AXIS_KEYS.map((a) => <div key={a} className="rowline"><span className="tag" style={{ ["--c" as string]: AXES[a].color, fontSize: 14, color: "var(--ink2)" }}>{AXES[a].label}</span><b>{avg(a).toFixed(1)}</b></div>)}
           </div>
           <p className="small">Contorno branco: foco ({s.focus.map(microLabel).join(", ")}). Contorno dourado: guarda ({s.guard.map(microLabel).join(", ")}).</p>
         </section>
@@ -60,12 +60,12 @@ export default async function Page() {
 
       <InstallHint />
 
-      <div className="panel stack">
-        <span className="label">Conta</span>
-        <Link className="btn ghost" href="/conta">Meus dados e privacidade</Link>
-        <Link className="btn ghost" href="/ajuda">Onde buscar ajuda</Link>
-        <form action={signOut}><button className="btn ghost">Sair</button></form>
-      </div>
+      <section className="stack" style={{ gap: 0 }} aria-labelledby="conta">
+        <h2 className="period" id="conta">Conta</h2>
+        <Link className="linkbtn" href="/conta">Meus dados e privacidade</Link>
+        <Link className="linkbtn" href="/ajuda">Onde buscar ajuda</Link>
+        <form action={signOut}><button className="linkbtn">Sair</button></form>
+      </section>
     </main>
   );
 }
