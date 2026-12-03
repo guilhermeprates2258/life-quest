@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/db/client";
-import { ensureScheduled, weekView } from "@/db/plan-repo";
+import { ensureScheduled, goalsOverview, weekView } from "@/db/plan-repo";
+import { RouteChip } from "@/components/Trail";
 import { microLabel } from "@/domain/plan";
 import { CAUSES, stalled, weekMessage } from "@/domain/review";
 import { microByKey, AXES } from "@/domain/taxonomy";
@@ -14,7 +15,8 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const { u, s } = await loopUser();
   await ensureScheduled(db(), u.userId);
-  const w = await weekView(db(), u.userId, s.timezone);
+  const [w, o] = await Promise.all([weekView(db(), u.userId, s.timezone), goalsOverview(db(), u.userId, s.timezone)]);
+  const routeOf = new Map(o.goals.map((g) => [g.id, g.route?.route]));
   const time = (d: Date) => new Intl.DateTimeFormat("pt-BR", { timeZone: s.timezone, hour: "2-digit", minute: "2-digit" }).format(d);
   const goals = s.goals.filter((g) => g.priceDecision === "aceito").map((g) => {
     const rows = w.rows.filter((r) => r.goalId === g.id);
@@ -56,12 +58,13 @@ export default async function Page() {
       {goals.length > 0 && (
         <section className="stack" style={{ gap: 6 }} aria-labelledby="metas-semana">
           <h2 className="period" id="metas-semana">Metas nesta semana</h2>
+          <p className="small">Atividades feitas na semana e, abaixo de cada meta, se a última medição está na rota do ano.</p>
           <div className="rows">
             {goals.map((g) => {
               const m = microByKey(g.microKey);
               return (
                 <div key={g.id} className="rowline">
-                  <span>{g.title}</span>
+                  <span>{g.title}{routeOf.get(g.id) ? <><br /><RouteChip route={routeOf.get(g.id)!} /></> : null}</span>
                   <b>{g.done}/{g.planned}</b>
                   <div className="meter" role="progressbar" aria-label={g.title} aria-valuemin={0} aria-valuemax={g.planned} aria-valuenow={g.done} aria-valuetext={`${g.done} de ${g.planned}`}><i style={{ ["--p" as string]: `${g.planned ? (g.done / g.planned) * 100 : 0}%`, ["--c" as string]: m ? AXES[m.axis].color : "var(--neo)" }} /></div>
                 </div>

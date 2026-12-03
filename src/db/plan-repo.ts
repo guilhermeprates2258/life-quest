@@ -8,7 +8,8 @@ import type { Routine } from "@/domain/capacity";
 import type { ActivityDraft, GoalDraft, VisionDraft } from "@/domain/plan";
 import { addDays, localDay, zonedInstant } from "@/domain/plan";
 import { comebackBonus, xpFor, COMEBACK_BONUS_XP, type Difficulty } from "@/domain/progression";
-import { canCheckIn, creditedMinutes, weekStart, type Obstacle } from "@/domain/review";
+import { canCheckIn, creditedMinutes, penaltyFor, weekStart, isPenaltyKind, type Obstacle, type PenaltyKind } from "@/domain/review";
+import { firstOfMonth, monthlyDue, routeStatus, type Measurable } from "@/domain/cascade";
 import { checkWeek, weekSlots } from "@/domain/plan";
 import { microByKey } from "@/domain/taxonomy";
 
@@ -16,7 +17,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /* ---------------------------------------------------------------- snapshot */
 export async function planSnapshot(db: Db, userId: string) {
-  const [profile] = await db.select({ timezone: t.profiles.timezone, planConfirmedAt: t.profiles.planConfirmedAt }).from(t.profiles).where(eq(t.profiles.userId, userId));
+  const [profile] = await db.select({ timezone: t.profiles.timezone, planConfirmedAt: t.profiles.planConfirmedAt, penaltyKind: t.profiles.penaltyKind }).from(t.profiles).where(eq(t.profiles.userId, userId));
   const [vision] = await db.select().from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).orderBy(desc(t.lifeVisions.version)).limit(1);
   const fg = await db.select().from(t.focusGuard).where(eq(t.focusGuard.userId, userId));
   const [routine] = await db.select().from(t.routines).where(eq(t.routines.userId, userId));
@@ -25,6 +26,7 @@ export async function planSnapshot(db: Db, userId: string) {
   return {
     timezone: profile?.timezone ?? "America/Sao_Paulo",
     planConfirmedAt: profile?.planConfirmedAt ?? null,
+    penaltyKind: isPenaltyKind(profile?.penaltyKind) ? profile.penaltyKind : null,
     vision: vision ?? null,
     focus: fg.filter((r) => r.kind === "foco").map((r) => r.microKey),
     guard: fg.filter((r) => r.kind === "guarda").map((r) => r.microKey),
@@ -52,7 +54,7 @@ export function toRoutine(r: typeof t.routines.$inferSelect): Routine {
 export async function saveVision(db: Db, userId: string, v: VisionDraft) {
   await db.transaction(async (tx) => {
     const [last] = await tx.select({ version: t.lifeVisions.version }).from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).orderBy(desc(t.lifeVisions.version)).limit(1);
-    await tx.insert(t.lifeVisions).values({ userId, version: (last?.version ?? 0) + 1, portrait: v.portrait, identities: v.identities, values: v.values, feared: v.feared, recognition: v.recognition, plausibility: v.plausibility });
+    await tx.insert(t.lifeVisions).values({ userId, version: (last?.version ?? 0) + 1, statement: v.statement, portrait: v.portrait, identities: v.identities, values: v.values, feared: v.feared, recognition: v.recognition, plausibility: v.plausibility });
   });
 }
 
@@ -72,9 +74,14 @@ export async function saveRoutine(db: Db, userId: string, r: Routine, timezone: 
 }
 
 /** One 1-year goal per focus area: saving again replaces it. */
-export async function saveGoal(db: Db, userId: string, g: GoalDraft, sc: number) {
+export async function saveGoal(db: Db, userId: string, g: GoalDraft, sc: number, startDate: string) {
   const m = g.motives;
   const row = {
+    indicator: g.indicator,
+    unit: g.unit,
+    baseline: g.baseline,
+    target: g.target,
+    quarterNotes: g.quarterNotes,
     title: g.title,
     definitionOfDone: g.definitionOfDone,
     pressuredAxes: g.pressuredAxes as AxisKey[],
@@ -89,8 +96,9 @@ export async function saveGoal(db: Db, userId: string, g: GoalDraft, sc: number)
   };
   await db.transaction(async (tx) => {
     const [existing] = await tx.select({ id: t.goals.id }).from(t.goals).where(and(eq(t.goals.userId, userId), eq(t.goals.horizonYears, 1), eq(t.goals.microKey, g.microKey))).limit(1);
-    if (existing) await tx.update(t.goals).set(row).where(and(eq(t.goals.id, existing.id), eq(t.goals.userId, userId)));
-    else await tx.insert(t.goals).values({ userId, horizonYears: 1, microKey: g.microKey, ...row });
+    /* the year starts when the goal is first written; rewriting it keeps the start so the route stays honest */
+    if (existing) await tx.update(t.goals).set({ ...row, startDate: sql`coalesce(${t.goals.startDate}, ${startDate}::date)` }).where(and(eq(t.goals.id, existing.id), eq(t.goals.userId, userId)));
+    else await tx.insert(t.goals).values({ userId, horizonYears: 1, microKey: g.microKey, startDate, ...row });
   });
 }
 
@@ -311,17 +319,35 @@ export async function goalsOverview(db: Db, userId: string, tz: string, now = ne
     .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "done")));
   const { date } = localDay(now, tz);
   const week = await instancesBetween(db, userId, dayRange(weekStart(date), tz).from, dayRange(addDays(weekStart(date), 6), tz).to);
+  const readings = await db.select().from(t.goalMeasurements).where(eq(t.goalMeasurements.userId, userId)).orderBy(asc(t.goalMeasurements.measuredOn), asc(t.goalMeasurements.createdAt));
+  const [lastMonthly] = await db.select().from(t.monthlyReviews).where(eq(t.monthlyReviews.userId, userId)).orderBy(desc(t.monthlyReviews.month)).limit(1);
+  const measurable = s.goals.filter((g) => measurableOf(g));
+  const firstStart = measurable.map((g) => g.startDate!).sort()[0] ?? null;
   return {
+    today: date,
+    monthly: {
+      due: firstStart !== null && monthlyDue(firstStart, lastMonthly?.month ?? null, date) && lastMonthly?.month !== firstOfMonth(date),
+      last: lastMonthly ?? null,
+    },
     vision: s.vision,
     focus: s.focus,
     guard: s.guard,
-    goals: s.goals.map((g) => ({
+    goals: s.goals.map((g) => {
+      const m = measurableOf(g);
+      const mine = readings.filter((r) => r.goalId === g.id);
+      const last = mine.at(-1);
+      return {
       ...g,
+      measurable: m,
+      readings: mine.map((r) => ({ date: r.measuredOn, value: r.value, note: r.note })),
+      current: last ? last.value : (g.baseline ?? null),
+      route: m ? routeStatus(m, last ? { value: last.value, date: last.measuredOn } : null) : null,
       doneMinutes: done.filter((d) => d.goalId === g.id).reduce((m, d) => m + creditedMinutes(d.durationMin, d.version), 0),
       weekPlanned: week.filter((w) => w.goalId === g.id).length,
       weekDone: week.filter((w) => w.goalId === g.id && w.status === "done").length,
       activities: s.activities.filter((a) => a.goalId === g.id).map((a) => ({ id: a.id, title: a.title, durationMin: a.durationMin, days: a.days })),
-    })),
+      };
+    }),
     guardActivities: s.activities.filter((a) => a.protectsGuard).map((a) => ({ id: a.id, title: a.title, microKey: a.microKey, days: a.days })),
   };
 }
@@ -346,4 +372,55 @@ export async function saveWeeklyReview(
 ) {
   const row = { planned: r.planned, done: r.done, goalId: r.goalId, want: r.want, ifEasy: r.ifEasy, obstacle: r.obstacle, cause: r.cause, agreed: r.agreed, note: r.note };
   await db.insert(t.weeklyReviews).values({ userId, weekStart: r.weekStart, ...row }).onConflictDoUpdate({ target: [t.weeklyReviews.userId, t.weeklyReviews.weekStart], set: row });
+}
+
+/* ---------------------------------------------------------------- the measurable cascade */
+export function measurableOf(g: { baseline: number | null; target: number | null; startDate: string | null; indicator: string | null }): Measurable | null {
+  return g.indicator && g.baseline !== null && g.target !== null && g.startDate ? { baseline: g.baseline, target: g.target, startDate: g.startDate } : null;
+}
+
+/** One reading of a goal's indicator. Only for the person's own measurable goals, never in the future. */
+export async function addMeasurement(db: Db, userId: string, goalId: string, value: number, date: string, note: string | null) {
+  const [g] = await db.select({ id: t.goals.id, indicator: t.goals.indicator }).from(t.goals).where(and(eq(t.goals.id, goalId), eq(t.goals.userId, userId)));
+  if (!g?.indicator) return false;
+  await db.insert(t.goalMeasurements).values({ userId, goalId, measuredOn: date, value, note });
+  return true;
+}
+
+export async function saveMonthlyReview(db: Db, userId: string, month: string, recognition: number, note: string | null) {
+  const row = { recognition, note };
+  await db.insert(t.monthlyReviews).values({ userId, month, ...row }).onConflictDoUpdate({ target: [t.monthlyReviews.userId, t.monthlyReviews.month], set: row });
+}
+
+/* ---------------------------------------------------------------- compensation */
+export async function savePenaltyKind(db: Db, userId: string, kind: PenaltyKind | null) {
+  await db.update(t.profiles).set({ penaltyKind: kind, updatedAt: new Date() }).where(eq(t.profiles.userId, userId));
+}
+
+/** Yesterday's compensation, recomputed on every visit until it is done (a late check-in of yesterday lowers it).
+    Nothing before the plan was confirmed, nothing without a chosen kind, nothing on a heavy day. */
+export async function yesterdayPenalty(db: Db, userId: string, tz: string, now = new Date()) {
+  const s = await planSnapshot(db, userId);
+  const { date } = localDay(now, tz);
+  const day = addDays(date, -1);
+  if (!s.penaltyKind || !s.planConfirmedAt || localDay(s.planConfirmedAt, tz).date > day) return null;
+  const [row] = await db.select().from(t.penalties).where(and(eq(t.penalties.userId, userId), eq(t.penalties.day, day)));
+  if (row?.doneAt) return { ...row, done: true };
+  const items = await instancesBetween(db, userId, dayRange(day, tz).from, dayRange(day, tz).to);
+  const missed = items.filter((i) => i.status !== "done").length;
+  const heavy = items.some((i) => i.skipReason === "vida_pesada");
+  const kind = (row && isPenaltyKind(row.kind) ? row.kind : s.penaltyKind) as PenaltyKind;
+  const amount = penaltyFor(missed, kind, heavy);
+  if (amount === 0) {
+    if (row) await db.delete(t.penalties).where(and(eq(t.penalties.userId, userId), eq(t.penalties.day, day)));
+    return null;
+  }
+  const values = { kind, missed, amount };
+  const [saved] = await db.insert(t.penalties).values({ userId, day, ...values }).onConflictDoUpdate({ target: [t.penalties.userId, t.penalties.day], set: values }).returning();
+  return { ...saved!, done: false };
+}
+
+export async function completePenalty(db: Db, userId: string, day: string) {
+  const rows = await db.update(t.penalties).set({ doneAt: new Date() }).where(and(eq(t.penalties.userId, userId), eq(t.penalties.day, day), sql`${t.penalties.doneAt} is null`)).returning({ day: t.penalties.day });
+  return rows.length > 0;
 }

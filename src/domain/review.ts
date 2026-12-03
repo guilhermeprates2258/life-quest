@@ -93,3 +93,25 @@ export function canCheckIn(instanceDate: string, today: string): boolean {
   y.setUTCDate(y.getUTCDate() - 1);
   return instanceDate === today || instanceDate === y.toISOString().slice(0, 10);
 }
+
+/* ------------------------------------------------------------------ compensation for a missed day */
+/** The person chooses water or steps. Each activity left undone becomes compensation the next day, capped for
+    safety (too much water in a day is harmful; +1 L extra is the ceiling). A day marked "a vida está pesada" has no
+    compensation: the plan shrinks instead (methodology, cause 8). */
+export const PENALTY = {
+  agua: { per: 250, max: 1000, unit: "mL", verb: "beber", label: "Água" },
+  passos: { per: 1500, max: 6000, unit: "passos", verb: "caminhar", label: "Passos" },
+} as const;
+export type PenaltyKind = keyof typeof PENALTY;
+export const isPenaltyKind = (v: unknown): v is PenaltyKind => v === "agua" || v === "passos";
+
+export function penaltyFor(missed: number, kind: PenaltyKind, heavyDay: boolean): number {
+  if (heavyDay || missed <= 0) return 0;
+  const p = PENALTY[kind];
+  return Math.min(p.max, missed * p.per);
+}
+
+export function penaltyText(kind: PenaltyKind, amount: number): string {
+  if (kind === "agua") return `beber +${amount >= 1000 ? `${(amount / 1000).toFixed(amount % 1000 ? 2 : 0).replace(".", ",")} L` : `${amount} mL`} de água além do seu normal`;
+  return `caminhar +${amount.toLocaleString("pt-BR")} passos além do seu normal`;
+}

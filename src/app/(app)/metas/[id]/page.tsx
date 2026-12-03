@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GoalStep } from "@/app/plano/steps";
 import { loopUser } from "../../guard";
+import { goalInit } from "@/app/plano/init";
+import { microByKey } from "@/domain/taxonomy";
 
 export const metadata = { title: "Editar meta · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -21,7 +23,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         total={s.focus.length}
         routine={s.routine}
         guardCount={s.guard.length}
-        existing={{ title: g.title, definitionOfDone: g.definitionOfDone ?? "", priceText: g.priceText ?? "", pressuredAxes: g.pressuredAxes, priceDecision: g.priceDecision, motives: g.motives ?? null, obstacle: g.obstacle ?? "", ifThen: g.ifThen ?? "", estimatedHours: g.estimatedHours ?? 40, deadlineWeeks: g.deadlineWeeks ?? 24 }}
+        existing={goalInit(g)}
+        visionLine={(s.vision?.identities as Record<string, string> | undefined)?.[microByKey(g.microKey)!.axis]}
         visionValues={s.vision?.values ?? []}
         doneHref="/metas"
       />

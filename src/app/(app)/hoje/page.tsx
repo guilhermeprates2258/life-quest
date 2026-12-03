@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { db } from "@/db/client";
 import { safetyPaused } from "@/db/repo";
-import { ensureScheduled, today, totalXp, weekSummary } from "@/db/plan-repo";
+import { ensureScheduled, today, totalXp, weekSummary, yesterdayPenalty } from "@/db/plan-repo";
+import { isPenaltyKind, penaltyText } from "@/domain/review";
+import { PenaltyCard } from "./penalty";
 import { microLabel } from "@/domain/plan";
 import { levelProgress } from "@/domain/progression";
 import { microByKey, AXES } from "@/domain/taxonomy";
@@ -15,15 +17,16 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const { u, s } = await loopUser();
   await ensureScheduled(db(), u.userId);
-  const [t, xp, week, paused] = await Promise.all([today(db(), u.userId, s.timezone), totalXp(db(), u.userId), weekSummary(db(), u.userId, s.timezone), safetyPaused(db(), u.userId)]);
+  const [t, xp, week, paused, penalty] = await Promise.all([today(db(), u.userId, s.timezone), totalXp(db(), u.userId), weekSummary(db(), u.userId, s.timezone), safetyPaused(db(), u.userId), yesterdayPenalty(db(), u.userId, s.timezone)]);
   const lp = levelProgress(xp);
   const goalsById = new Map(s.goals.map((g) => [g.id, g]));
-  const value = s.vision?.values[0];
+  const identities = (s.vision?.identities ?? {}) as Record<string, string>;
   const now = new Date();
   const hourOf = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: s.timezone, hour: "2-digit", hourCycle: "h23" }).format(d));
   const items: TodayItem[] = t.items.map((i) => {
     const g = i.goalId ? goalsById.get(i.goalId) : undefined;
     const m = microByKey(i.microKey);
+    const vision = m ? identities[m.axis] : undefined;
     const h = hourOf(i.start);
     return {
       id: i.id,
@@ -38,8 +41,8 @@ export default async function Page() {
       guard: i.protectsGuard,
       anchor: i.anchor,
       minimumVersion: i.minimumVersion,
-      /* line of sight: today's step → the goal → the person's own value (shown when the row is opened) */
-      thread: g ? `${g.title}${value ? ` → ${value}` : ""}` : i.protectsGuard ? "Linha de guarda: o que você decidiu não sacrificar" : null,
+      /* line of sight: today's step → the 1-year goal → the 5-year vision for that area (shown when the row is opened) */
+      thread: g ? `${g.title}${vision ? ` → ${vision}` : ""}` : i.protectsGuard ? "Linha de guarda: o que você decidiu não sacrificar" : null,
     };
   });
   const done = items.filter((i) => i.status === "done").length;
@@ -67,6 +70,8 @@ export default async function Page() {
           </div>
         </div>
       )}
+
+      {penalty && !paused && isPenaltyKind(penalty.kind) && <PenaltyCard day={penalty.day} missed={penalty.missed} done={penalty.done} text={penaltyText(penalty.kind, penalty.amount)} />}
 
       {paused && (
         <div className="help" role="status">

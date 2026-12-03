@@ -15,14 +15,18 @@ const fail = (field: string, message: string) => ({ ok: false as const, field, m
 export const VISION_LIMITS = { portraitMin: 40, portraitMax: 900, identityMin: 8, identityMax: 200, valueMin: 2, valueMax: 40, total: 1700 } as const;
 /** Approval needs the person to recognise herself (≥ 5 of 7) and to believe it is possible (≥ 5 of 7). */
 export const VISION_APPROVAL_MIN = 5;
+/** Labels of the four vision sentences (one per axis, 5 years ahead, in the person's own words). */
 export const IDENTITY_PREFIX: Record<AxisKey, string> = {
-  SAUDE: "Em Saúde, sou alguém que",
-  RELACOES: "Nas Relações, sou alguém que",
-  PESSOAL: "No meu Desenvolvimento Pessoal, sou alguém que",
-  PROFISSIONAL: "No meu Desenvolvimento Profissional, sou alguém que",
+  SAUDE: "Saúde, em 5 anos",
+  RELACOES: "Relações, em 5 anos",
+  PESSOAL: "Desenvolvimento pessoal, em 5 anos",
+  PROFISSIONAL: "Desenvolvimento profissional, em 5 anos",
 };
+export const VISION_YEARS = 5;
 
 export interface VisionDraft {
+  /** the declaration: one sentence the person can say out loud ("Em 5 anos, eu…") */
+  statement: string;
   portrait: string;
   identities: Record<AxisKey, string>;
   values: string[];
@@ -39,6 +43,9 @@ export function sentenceCount(text: string): number {
     "vivid", "continuous" and "autonomous" are judged by her through the recognition score. The code checks the rest. */
 export function validateVision(input: unknown): Check<{ vision: VisionDraft }> {
   const d = (input ?? {}) as Partial<Record<keyof VisionDraft, unknown>>;
+  const statement = clean(d.statement);
+  if (statement.length < 20 || statement.length > 220) return fail("statement", "Escreva sua declaração em uma frase (20 a 220 caracteres): quem você é e como vive em 5 anos.");
+  if (sentenceCount(statement) > 2) return fail("statement", "A declaração é uma frase só, para você conseguir dizer em voz alta.");
   const portrait = clean(d.portrait);
   if (portrait.length < VISION_LIMITS.portraitMin) return fail("portrait", "Descreva o dia comum com um pouco mais de detalhe: lugar, hora, pessoas, o que você faz.");
   if (portrait.length > VISION_LIMITS.portraitMax) return fail("portrait", "Deixe o retrato mais curto: ele precisa caber numa tela.");
@@ -48,7 +55,7 @@ export function validateVision(input: unknown): Check<{ vision: VisionDraft }> {
   const identities = {} as Record<AxisKey, string>;
   for (const a of AXIS_KEYS) {
     const v = clean(ids[a]);
-    if (v.length < VISION_LIMITS.identityMin || v.length > VISION_LIMITS.identityMax) return fail(`identity.${a}`, "Complete a frase de cada eixo (os quatro aparecem na visão).");
+    if (v.length < VISION_LIMITS.identityMin || v.length > VISION_LIMITS.identityMax) return fail(`identity.${a}`, "Escreva uma frase para cada eixo (os quatro aparecem na visão), até 200 caracteres.");
     identities[a] = v;
   }
   const values = Array.isArray(d.values) ? d.values.map(clean).filter(Boolean) : [];
@@ -63,19 +70,28 @@ export function validateVision(input: unknown): Check<{ vision: VisionDraft }> {
   if (![recognition, plausibility].every((v) => Number.isInteger(v) && v >= 1 && v <= 7)) return fail("recognition", "Responda as duas notas de 1 a 7.");
   if (recognition < VISION_APPROVAL_MIN) return fail("recognition", "O que está estranho? Reescreva só esse trecho e avalie de novo.");
   if (plausibility < VISION_APPROVAL_MIN) return fail("plausibility", "Se não parece possível, deixe o retrato mais próximo de hoje e avalie de novo.");
-  return { ok: true, vision: { portrait, identities, values, feared, recognition, plausibility } };
+  return { ok: true, vision: { statement, portrait, identities, values, feared, recognition, plausibility } };
 }
 
-/** Starting material for the Vision Builder, taken only from what the person wrote in the Discovery. */
-export function visionSeed(turns: readonly { step: string; answer: string | null }[]): { portrait: string; values: string[]; feared: string } {
-  const by = (step: string) => turns.filter((t) => t.step === step && t.answer && !/^n[ãa]o sei\.?$/i.test(t.answer.trim())).map((t) => clean(t.answer));
-  const values = by("valores")
+/** Starting material for the Vision Builder, taken only from what the person wrote in the Discovery: the four
+    5-year answers become the sentence of each axis and, together, the portrait; values come from the peak moment,
+    its "why" and the legacy answer. */
+export function visionSeed(turns: readonly { step: string; answer: string | null; followUp?: boolean }[]): { portrait: string; values: string[]; feared: string; identities: Record<AxisKey, string> } {
+  const by = (step: string) => turns.filter((t) => t.step === step && t.answer && !/^n[ãa]o sei\b/i.test(t.answer.trim())).map((t) => clean(t.answer));
+  const values = [...by("valores"), ...by("legado")]
     .join(", ")
-    .split(/[,;]|\be\b/)
+    .split(/[,;.]|\be\b/)
     .map(clean)
     .filter((v) => v.length >= 3 && v.length <= 40)
     .slice(0, 3);
-  return { portrait: by("melhor_eu").join(" ").slice(0, VISION_LIMITS.portraitMax), values, feared: by("eu_temido").join(" ").slice(0, 400) };
+  const steps: Record<AxisKey, string> = { SAUDE: "visao_saude", RELACOES: "visao_relacoes", PESSOAL: "visao_pessoal", PROFISSIONAL: "visao_profissional" };
+  const identities = Object.fromEntries(AXIS_KEYS.map((a) => [a, by(steps[a]).join(" ").slice(0, VISION_LIMITS.identityMax)])) as Record<AxisKey, string>;
+  const portrait = AXIS_KEYS.map((a) => by(steps[a])[0] ?? "")
+    .filter(Boolean)
+    .map((x) => (/[.!?]$/.test(x) ? x : x + "."))
+    .join(" ")
+    .slice(0, VISION_LIMITS.portraitMax);
+  return { portrait, values, feared: by("eu_temido").join(" ").slice(0, 400), identities };
 }
 
 /* ------------------------------------------------------------------ Focus and guard line */
@@ -140,6 +156,11 @@ export interface GoalDraft {
   ifThen: string;
   estimatedHours: number;
   deadlineWeeks: number;
+  indicator: string;
+  unit: string;
+  baseline: number;
+  target: number;
+  quarterNotes: string[];
 }
 
 export function validateGoal(input: unknown, focusKeys: readonly string[]): Check<{ goal: GoalDraft; selfConcordance: number }> {
@@ -159,12 +180,22 @@ export function validateGoal(input: unknown, focusKeys: readonly string[]): Chec
   if (!PRICE_DECISIONS.includes(priceDecision)) return fail("priceDecision", "Diga se aceita esse preço ou se quer outra rota.");
   if (obstacle.length < 4 || obstacle.length > 200) return fail("obstacle", "Qual obstáculo em você pode atrapalhar? Até 200 caracteres.");
   if (ifThen.length < 8 || ifThen.length > 240 || !/\bse\b/i.test(ifThen) || !/\bent[ãa]o\b/i.test(ifThen)) return fail("ifThen", "Escreva no formato \"Se …, então eu …\".");
-  const estimatedHours = Number(d.estimatedHours), deadlineWeeks = Number(d.deadlineWeeks);
+  const estimatedHours = Number(d.estimatedHours), deadlineWeeks = d.deadlineWeeks === undefined ? 52 : Number(d.deadlineWeeks);
   if (!Number.isFinite(estimatedHours) || estimatedHours < 1 || estimatedHours > 2000) return fail("estimatedHours", "Estime as horas totais (1 a 2000).");
   if (!Number.isInteger(deadlineWeeks) || deadlineWeeks < 4 || deadlineWeeks > 52) return fail("deadlineWeeks", "Uma meta de 1 ano tem prazo de 4 a 52 semanas.");
+  /* measurable: a number that moves from today's value to the target, so every level of the cascade has a number */
+  const indicator = clean(d.indicator), unit = clean(d.unit);
+  if (indicator.length < 3 || indicator.length > 60) return fail("indicator", "O que você vai medir? Ex.: km corridos sem parar, projetos publicados, reais guardados.");
+  if (unit.length < 1 || unit.length > 20) return fail("unit", "Em que unidade? Ex.: km, projetos, R$, livros.");
+  const num = (v: unknown) => (typeof v === "string" ? Number(v.replace(",", ".")) : Number(v));
+  const baseline = num(d.baseline), target = num(d.target);
+  if (!Number.isFinite(baseline) || Math.abs(baseline) > 1e9) return fail("baseline", "Quanto é hoje? Use um número (pode ser 0).");
+  if (!Number.isFinite(target) || Math.abs(target) > 1e9) return fail("target", "Quanto quer em 1 ano? Use um número.");
+  if (target === baseline) return fail("target", "O alvo precisa ser diferente de hoje; senão não há caminho a medir.");
+  const quarterNotes = Array.isArray(d.quarterNotes) ? d.quarterNotes.slice(0, 4).map((x) => clean(x).slice(0, 120)) : [];
   return {
     ok: true,
-    goal: { microKey, title, definitionOfDone, motives, priceText, pressuredAxes: pressuredAxes as AxisKey[], priceDecision, obstacle, ifThen, estimatedHours: Math.round(estimatedHours), deadlineWeeks },
+    goal: { microKey, title, definitionOfDone, motives, priceText, pressuredAxes: pressuredAxes as AxisKey[], priceDecision, obstacle, ifThen, estimatedHours: Math.round(estimatedHours), deadlineWeeks, indicator, unit, baseline, target, quarterNotes },
     selfConcordance: selfConcordance(motives),
   };
 }
@@ -178,8 +209,9 @@ export function goalViability(r: Routine, goalCount: number, guardCount: number,
 }
 
 /** The plan is generated only after every focus area has a goal whose price was accepted. */
-export function goalsReady(focusKeys: readonly string[], goals: readonly { microKey: string | null; priceDecision: string }[]): boolean {
-  return focusKeys.length > 0 && focusKeys.every((k) => goals.some((g) => g.microKey === k && g.priceDecision === "aceito"));
+export function goalsReady(focusKeys: readonly string[], goals: readonly { microKey: string | null; priceDecision: string; indicator?: string | null }[]): boolean {
+  /* every focus area needs an accepted, measurable goal (goals saved before measurability existed must be completed) */
+  return focusKeys.length > 0 && focusKeys.every((k) => goals.some((g) => g.microKey === k && g.priceDecision === "aceito" && g.indicator !== null && g.indicator !== ""));
 }
 
 /* ------------------------------------------------------------------ Weekly plan */
@@ -292,15 +324,17 @@ export const PLAN_STEPS = [
   { key: "foco", label: "Foco e guarda" },
   { key: "rotina", label: "Rotina" },
   { key: "metas", label: "Metas" },
+  { key: "compensacao", label: "Compensação" },
   { key: "semana", label: "Semana" },
 ] as const;
 export type PlanStep = (typeof PLAN_STEPS)[number]["key"] | "pronto";
 
-export function planStep(s: { vision: unknown; focus: readonly string[]; guard: readonly string[]; routine: unknown; goals: readonly { microKey: string | null; priceDecision: string }[]; planConfirmedAt: unknown }): PlanStep {
+export function planStep(s: { vision: unknown; focus: readonly string[]; guard: readonly string[]; routine: unknown; goals: readonly { microKey: string | null; priceDecision: string; indicator?: string | null }[]; planConfirmedAt: unknown; penaltyKind?: string | null }): PlanStep {
   if (!s.vision) return "visao";
   if (!s.focus.length || !s.guard.length) return "foco";
   if (!s.routine) return "rotina";
   if (!goalsReady(s.focus, s.goals)) return "metas";
+  if (!s.penaltyKind) return "compensacao";
   if (!s.planConfirmedAt) return "semana";
   return "pronto";
 }

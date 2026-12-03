@@ -15,7 +15,7 @@ import { MICRO_COUNT, isMicroKey } from "@/domain/taxonomy";
 import { READINESS_KEYS, type Readiness } from "@/domain/motivation";
 import { discoveryTurn } from "@/ai/discovery-agent";
 import { provider } from "@/ai/provider";
-import { fallbackFollowUp, fallbackQuestion, nextAction } from "@/domain/discovery";
+import { fallbackFollowUp, fallbackQuestion, nextAction, MAX_TURNS, QUESTION_COUNT } from "@/domain/discovery";
 
 export type FormState = { error?: string; field?: string; email?: string; name?: string } | undefined;
 
@@ -136,7 +136,7 @@ export interface DiscoveryView {
   paused?: boolean;
 }
 
-const PAUSED: DiscoveryView = { position: -1, question: "", counter: { step: 0, total: 7 }, followUp: false, quotes: [], safety: "crise", done: false, paused: true };
+const PAUSED: DiscoveryView = { position: -1, question: "", counter: { step: 0, total: QUESTION_COUNT }, followUp: false, quotes: [], safety: "crise", done: false, paused: true };
 
 async function wheelContext(userId: string) {
   const w = await repo.latestWheel(db(), userId);
@@ -150,7 +150,7 @@ export async function discoveryState(): Promise<DiscoveryView> {
   if (await repo.safetyPaused(db(), u.userId)) return PAUSED;
   const { scores, importance } = await wheelContext(u.userId);
   const s = await repo.openDiscovery(db(), u.userId);
-  if (s.status !== "aberta") return { position: 0, question: "", counter: { step: 7, total: 7 }, followUp: false, quotes: [], safety: "ok", done: true };
+  if (s.status !== "aberta") return { position: 0, question: "", counter: { step: QUESTION_COUNT, total: QUESTION_COUNT }, followUp: false, quotes: [], safety: "ok", done: true };
   let turns = await repo.listTurns(db(), u.userId, s.id);
   if (!turns.length || turns[turns.length - 1]!.answer !== null) {
     /* no question is open (first visit, or resuming after the help panel): the next one comes from the flow rules;
@@ -158,21 +158,21 @@ export async function discoveryState(): Promise<DiscoveryView> {
     const action = nextAction(turns);
     if (action.kind === "done") {
       await repo.finishDiscovery(db(), u.userId, s.id);
-      return { position: turns.length, question: "", counter: { step: 7, total: 7 }, followUp: false, quotes: [], safety: "ok", done: true };
+      return { position: turns.length, question: "", counter: { step: QUESTION_COUNT, total: QUESTION_COUNT }, followUp: false, quotes: [], safety: "ok", done: true };
     }
     const question = action.followUp ? fallbackFollowUp(action.step) : fallbackQuestion(action.step, scores, importance);
     await repo.addQuestion(db(), u.userId, s.id, turns.length, action.step, action.followUp, question);
     turns = await repo.listTurns(db(), u.userId, s.id);
   }
   const open = turns[turns.length - 1]!;
-  return { position: open.position, question: open.question, counter: { step: new Set(turns.map((t) => t.step)).size, total: 7 }, followUp: open.followUp, quotes: [], safety: "ok", done: false };
+  return { position: open.position, question: open.question, counter: { step: new Set(turns.map((t) => t.step)).size, total: QUESTION_COUNT }, followUp: open.followUp, quotes: [], safety: "ok", done: false };
 }
 
 export async function answerDiscovery(position: unknown, answer: unknown): Promise<DiscoveryView | { error: string }> {
   const u = await requireUser();
   const text = String(answer ?? "").trim();
   const pos = Number(position);
-  if (!Number.isInteger(pos) || pos < 0 || pos > 10) return { error: "Pergunta inválida. Recarregue a página." };
+  if (!Number.isInteger(pos) || pos < 0 || pos >= MAX_TURNS) return { error: "Pergunta inválida. Recarregue a página." };
   if (await repo.safetyPaused(db(), u.userId)) return PAUSED;
   if (text.length < 1 || text.length > 1500) return { error: "Escreva uma resposta de até 1500 caracteres. \"Não sei\" também vale." };
   const { scores, importance } = await wheelContext(u.userId);
@@ -188,12 +188,12 @@ export async function answerDiscovery(position: unknown, answer: unknown): Promi
   if (r.action.kind === "done") {
     await repo.finishDiscovery(db(), u.userId, s.id);
     revalidatePath("/jornada");
-    return { position: turns.length, question: "", counter: { step: 7, total: 7 }, followUp: false, quotes, safety: r.safety, done: true };
+    return { position: turns.length, question: "", counter: { step: QUESTION_COUNT, total: QUESTION_COUNT }, followUp: false, quotes, safety: r.safety, done: true };
   }
   await repo.addQuestion(db(), u.userId, s.id, turns.length, r.action.step, r.action.followUp, r.question!);
   /* if another tab already asked at this position, show what is stored, not what was just generated */
   const stored = (await repo.listTurns(db(), u.userId, s.id)).find((x) => x.position === turns.length);
-  return { position: turns.length, question: stored?.question ?? r.question!, counter: { step: r.action.index + 1, total: 7 }, followUp: r.action.followUp, quotes, safety: r.safety, done: false };
+  return { position: turns.length, question: stored?.question ?? r.question!, counter: { step: r.action.index + 1, total: QUESTION_COUNT }, followUp: r.action.followUp, quotes, safety: r.safety, done: false };
 }
 
 /** After the help panel, the person decides to continue; the decision is recorded and the questions resume. */

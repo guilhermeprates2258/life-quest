@@ -15,9 +15,9 @@ export default async function Page() {
   const quotes = (await listInsights(db(), u.userId)).map((i) => i.evidence).slice(0, 8);
   return (
     <main className="shell app">
-      <div className="pagehead"><span className="kicker">Versão {v.version} → {v.version + 1}</span><Link href="/metas" className="small">Voltar</Link></div>
+      <div className="pagehead"><span className="kicker">Versão {v.version} → {v.version + 1}</span><Link href="/eu" className="small">Voltar</Link></div>
       <p className="small">A visão muda quando seus valores ou a sua vida mudam. Dificuldade muda o plano, não o destino.</p>
-      <VisionStep seed={{ portrait: v.portrait, values: v.values, feared: v.feared ?? "" }} identities={v.identities as Record<AxisKey, string>} quotes={quotes} doneHref="/metas" />
+      <VisionStep seed={{ portrait: v.portrait, values: v.values, feared: v.feared ?? "" }} identities={v.identities as Record<AxisKey, string>} statement={v.statement ?? ""} quotes={quotes} doneHref="/eu" />
     </main>
   );
 }

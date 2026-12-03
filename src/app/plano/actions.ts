@@ -6,7 +6,7 @@ import { requireUser } from "@/auth/session";
 import { db } from "@/db/client";
 import * as repo from "@/db/repo";
 import * as plan from "@/db/plan-repo";
-import { diagnose, isObstacle } from "@/domain/review";
+import { diagnose, isObstacle, isPenaltyKind } from "@/domain/review";
 import { checkWeek, isTimeZone, localDay, validateActivity, validateFocusGuard, validateGoal, validateRoutine, validateVision, weekSlots } from "@/domain/plan";
 
 type Result = { error?: string; field?: string } | undefined;
@@ -53,7 +53,7 @@ export async function saveGoal(input: unknown): Promise<Result> {
   const s = await plan.planSnapshot(db(), u.userId);
   const v = validateGoal(input, s.focus);
   if (!v.ok) return { error: v.message, field: v.field };
-  await plan.saveGoal(db(), u.userId, v.goal, v.selfConcordance);
+  await plan.saveGoal(db(), u.userId, v.goal, v.selfConcordance, localDay(new Date(), s.timezone).date);
   revalidatePath("/plano");
   revalidatePath("/metas");
   return undefined;
@@ -169,6 +169,65 @@ export async function saveReflection(text: unknown): Promise<Result> {
   if (t.length < 2 || t.length > 280) return { error: "Uma frase, até 280 caracteres." };
   const s = await plan.planSnapshot(db(), u.userId);
   await plan.saveReflection(db(), u.userId, localDay(new Date(), s.timezone).date, t);
+  revalidatePath("/hoje");
+  return undefined;
+}
+
+/* ---------------------------------------------------------------- the cascade: measure, monthly analysis */
+const NUM = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" ? Number(v.trim().replace(/\./g, (m, i, str) => (str.includes(",") ? "" : m)).replace(",", ".")) : NaN);
+
+export async function measureGoal(goalId: unknown, value: unknown, note?: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof goalId !== "string" || !UUID.test(goalId)) return { error: "Meta inválida." };
+  const v = NUM(value);
+  if (!Number.isFinite(v) || Math.abs(v) > 1e9) return { error: "Use um número.", field: "value" };
+  const n = typeof note === "string" && note.trim() ? note.trim().slice(0, 280) : null;
+  const s = await plan.planSnapshot(db(), u.userId);
+  const ok = await plan.addMeasurement(db(), u.userId, goalId, v, localDay(new Date(), s.timezone).date, n);
+  if (!ok) return { error: "Esta meta ainda não tem um indicador." };
+  revalidatePath("/metas");
+  revalidatePath("/semana");
+  return undefined;
+}
+
+/** The monthly analysis: one reading per measurable goal, then whether the vision still feels like the person's. */
+export async function saveMonthly(input: unknown): Promise<Result> {
+  const u = await ready();
+  const i = (input ?? {}) as { readings?: unknown; recognition?: unknown; note?: unknown };
+  const recognition = Number(i.recognition);
+  if (!Number.isInteger(recognition) || recognition < 1 || recognition > 7) return { error: "Responda de 1 a 7.", field: "recognition" };
+  const readings = Array.isArray(i.readings) ? i.readings : [];
+  if (readings.length > 10) return { error: "Leituras demais." };
+  const s = await plan.planSnapshot(db(), u.userId);
+  const date = localDay(new Date(), s.timezone).date;
+  for (const r of readings as { goalId?: unknown; value?: unknown }[]) {
+    if (typeof r.goalId !== "string" || !UUID.test(r.goalId)) return { error: "Meta inválida." };
+    const v = NUM(r.value);
+    if (!Number.isFinite(v) || Math.abs(v) > 1e9) return { error: "Use números nas medições.", field: "value" };
+  }
+  for (const r of readings as { goalId: string; value: unknown }[]) await plan.addMeasurement(db(), u.userId, r.goalId, NUM(r.value), date, null);
+  const note = typeof i.note === "string" && i.note.trim() ? i.note.trim().slice(0, 280) : null;
+  await plan.saveMonthlyReview(db(), u.userId, date.slice(0, 8) + "01", recognition, note);
+  revalidatePath("/metas");
+  revalidatePath("/eu");
+  return undefined;
+}
+
+/* ---------------------------------------------------------------- compensation */
+export async function setPenaltyKind(kind: unknown): Promise<Result> {
+  const u = await ready();
+  if (kind !== null && kind !== "nenhuma" && !isPenaltyKind(kind)) return { error: "Escolha água ou passos." };
+  await plan.savePenaltyKind(db(), u.userId, isPenaltyKind(kind) ? kind : null);
+  revalidatePath("/plano");
+  revalidatePath("/eu");
+  revalidatePath("/hoje");
+  return undefined;
+}
+
+export async function completePenalty(day: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: "Dia inválido." };
+  await plan.completePenalty(db(), u.userId, day);
   revalidatePath("/hoje");
   return undefined;
 }

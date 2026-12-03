@@ -4,7 +4,7 @@ Persistent record so work can resume in any session. Newest entry first.
 
 ## Current state
 
-- **Phase:** post-consolidation — app screens, portrait game and installable app (see the 2026-12-02 entry).
+- **Phase:** post-consolidation — Life Vision → measurable cascade → daily steps, with monthly analysis and compensation (see the 2026-12-02 21:42 entry).
 - **Branch:** `app-foundation` (PR #2 into `main`).
 - **Next exact action:** the owner follows `docs/DEPLOY.md` (Vercel + Neon, free); then roadmap item 2 (milestones and the double gate).
 
@@ -23,6 +23,18 @@ python3 e2e/onboarding.py && python3 e2e/personas.py   # need the server above r
 ```
 
 Without `ANTHROPIC_API_KEY` the Discovery runs on the deterministic rules (questions from the code, signals from literal quotes). With it, the model proposes and the code validates.
+
+## 2026-12-02 21:42 — Life Vision, measurable cascade, monthly analysis, compensation
+
+Asked: goals were vague ("dormir 7 horas" as a 1-year goal); help people discover their Life Vision, break it into measurable annual/semester/quarter/month/daily goals with a clear trace, monthly and weekly checks of the route, the vision statement visible in Eu, a water/steps penalty, and a deeper initial analysis. Answers: the person chooses water or steps; 5-year vision; analysis up to 15 min.
+
+- Discovery: 11 questions, 15-answer cap, laddering on values and self-concordance, legacy at 80, vision per area (`src/domain/discovery.ts`).
+- Vision step: five screens (areas seeded from the answers → day → values → declaration → approval). Declaration stored in `life_visions.statement`.
+- Goal step: seven screens; measurable first (indicator, unit, today, target), live cascade preview with quarters and the trail, optional quarter milestones written backward, motives, price, if-then, realism. Examples per area replace habits-as-goals.
+- Cascade and route status: `src/domain/cascade.ts` (+ tests); readings in `goal_measurements`, monthly analysis in `monthly_reviews` (`/metas/mensal`).
+- Compensation: `penalties` table (capped by CHECK), plan step "Compensação", card on Hoje, switch in Eu.
+- Eu opens with the vision declaration; Metas opens with it and shows each goal's number, route and trail; Semana shows the route per goal; Hoje's line of sight now ends in the 5-year vision for that area.
+- Migration `0007_cascade_penalty`. Checks: 132 unit/DB tests, 64/64 browser checks, 10/10 personas.
 
 ## 2026-12-02 — UX overhaul from research
 

@@ -5,7 +5,9 @@ import { levelProgress, position, WORLDS } from "@/domain/progression";
 import { READINESS } from "@/domain/motivation";
 import { HERO_MODELS } from "@/domain/hero";
 import { AXES, AXIS_KEYS, MICROS } from "@/domain/taxonomy";
-import { microLabel } from "@/domain/plan";
+import { IDENTITY_PREFIX, microLabel } from "@/domain/plan";
+import { PENALTY } from "@/domain/review";
+import { PenaltySwitch } from "./penalty";
 import { WheelChart } from "@/components/WheelChart";
 import { InstallHint } from "@/components/InstallHint";
 import { signOut } from "@/app/actions";
@@ -26,8 +28,27 @@ export default async function Page() {
     const v = MICROS.filter((m) => m.axis === a).map((m) => scores[m.index] ?? 0);
     return v.reduce((x, y) => x + y, 0) / v.length;
   };
+  const v = s.vision;
+  const identities = (v?.identities ?? {}) as Record<string, string>;
   return (
     <main className="shell app">
+      {v && (
+        <section className="vision-hero" aria-labelledby="minha-visao">
+          <span className="kicker" id="minha-visao">Minha visão · 5 anos</span>
+          <blockquote className="statement">{v.statement || v.portrait}</blockquote>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{v.values.map((x) => <span key={x} className="tag" style={{ ["--c" as string]: "var(--amber)" }}>{x}</span>)}</div>
+          <details>
+            <summary>Ler a visão inteira</summary>
+            {v.statement && <p className="lead">{v.portrait}</p>}
+            <ul className="vision-axes">
+              {AXIS_KEYS.map((a) => identities[a] && <li key={a}><small style={{ color: AXES[a].color }}>{IDENTITY_PREFIX[a]}</small>{identities[a]}</li>)}
+            </ul>
+            <Link className="linkbtn" href="/metas/visao">Reescrever minha visão</Link>
+          </details>
+          {!v.statement && <Link className="linkbtn" href="/metas/visao">Escrever a declaração da visão</Link>}
+        </section>
+      )}
+
       <div className="pagehead">
         <div className="stack" style={{ gap: 4 }}>
           <span className="small">{o.readiness ? READINESS[o.readiness].label : "Jornada"}</span>
@@ -57,6 +78,12 @@ export default async function Page() {
           <p className="small">Contorno branco: foco ({s.focus.map(microLabel).join(", ")}). Contorno dourado: guarda ({s.guard.map(microLabel).join(", ")}).</p>
         </section>
       )}
+
+      <section className="stack" style={{ gap: 8 }} aria-labelledby="comp">
+        <h2 className="period" id="comp">Compensação</h2>
+        <p className="small">Cada atividade que ficar sem fazer vira, no dia seguinte, {s.penaltyKind === "passos" ? `+${PENALTY.passos.per.toLocaleString("pt-BR")} passos (até +${PENALTY.passos.max.toLocaleString("pt-BR")})` : `+${PENALTY.agua.per} mL de água (até +1 L)`}. Dias marcados como &ldquo;a vida está pesada&rdquo; não contam.</p>
+        <PenaltySwitch kind={s.penaltyKind} />
+      </section>
 
       <InstallHint />
 

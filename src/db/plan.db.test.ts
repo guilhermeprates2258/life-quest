@@ -213,7 +213,7 @@ d("plan and check-in", () => {
 
   it("vision versions accumulate; the export includes the plan", async () => {
     const a = await user();
-    const v = { portrait: "Acordo cedo. Treino.", identities: { SAUDE: "x", RELACOES: "x", PESSOAL: "x", PROFISSIONAL: "x" }, values: ["a", "b", "c"], feared: null, recognition: 6, plausibility: 6 };
+    const v = { statement: "Em 5 anos, eu vivo com energia e trabalho com robótica.", portrait: "Acordo cedo. Treino.", identities: { SAUDE: "x", RELACOES: "x", PESSOAL: "x", PROFISSIONAL: "x" }, values: ["a", "b", "c"], feared: null, recognition: 6, plausibility: 6 };
     await plan.saveVision(db, a, v);
     await plan.saveVision(db, a, { ...v, recognition: 7 });
     expect((await plan.planSnapshot(db, a)).vision).toMatchObject({ version: 2, recognition: 7 });
@@ -223,5 +223,51 @@ d("plan and check-in", () => {
     expect(e.visions).toHaveLength(2);
     expect(e.focusAndGuard).toHaveLength(2);
     expect(Object.keys(e)).toEqual(expect.arrayContaining(["safetyEvents", "routine", "activityInstances", "checkins", "sessions", "discoverySessions"]));
+  });
+
+  it("measurable goals: readings belong to the owner, the route comes from the last reading, the monthly analysis is one per month", async () => {
+    const a = await user();
+    const b = await user("b@x.com");
+    await plan.saveFocusGuard(db, a, ["saude_fisica:exercicios"], ["esfera_intima:familiar"]);
+    const draft = { microKey: "saude_fisica:exercicios", title: "Meia maratona", definitionOfDone: "Terminar 21 km", motives: { external: 1, introjected: 2, identified: 7, intrinsic: 6 }, priceText: "menos noites", pressuredAxes: [], priceDecision: "aceito" as const, obstacle: "cansaço", ifThen: "Se eu chegar cansado, então eu ando 2 minutos", estimatedHours: 120, deadlineWeeks: 52, indicator: "km sem parar", unit: "km", baseline: 3, target: 21, quarterNotes: ["", "", "", ""] };
+    await plan.saveGoal(db, a, draft as never, 5, "2026-01-15");
+    await plan.saveGoal(db, a, { ...draft, target: 22 } as never, 5, "2026-06-01");
+    const [g] = await db.select().from(schema.goals).where(eq(schema.goals.userId, a));
+    expect(g).toMatchObject({ startDate: "2026-01-15", target: 22 });
+    expect(await plan.addMeasurement(db, b, g!.id, 10, "2026-07-15", null)).toBe(false);
+    expect(await plan.addMeasurement(db, a, g!.id, 12, "2026-07-15", null)).toBe(true);
+    const o = await plan.goalsOverview(db, a, TZ, new Date("2026-07-16T15:00:00Z"));
+    expect(o.goals[0]!.route?.route).toBe("na_rota");
+    expect(o.goals[0]!.current).toBe(12);
+    expect(o.monthly.due).toBe(true);
+    await plan.saveMonthlyReview(db, a, "2026-07-01", 6, null);
+    await plan.saveMonthlyReview(db, a, "2026-07-01", 4, "mês corrido");
+    expect(await db.select().from(schema.monthlyReviews).where(eq(schema.monthlyReviews.userId, a))).toHaveLength(1);
+    expect((await plan.goalsOverview(db, a, TZ, new Date("2026-07-20T15:00:00Z"))).monthly.due).toBe(false);
+    /* the database refuses a goal with an indicator but no numbers */
+    await pgFails(db.insert(schema.goals).values({ userId: a, horizonYears: 1, microKey: "saude_fisica:alimentacao", title: "x", priceText: "y", priceDecision: "aceito", indicator: "kg" }));
+  });
+
+  it("compensation: counted from yesterday's undone activities, capped, lowered by a late check-in, zero on a heavy day", async () => {
+    const a = await user();
+    const act = await activity(a, (await goal(a)).id);
+    const y = (h: number) => ({ activityId: act.id, start: zonedInstant("2026-11-25", h * 60, TZ), end: zonedInstant("2026-11-25", h * 60 + 30, TZ) });
+    await plan.confirmPlan(db, a, [y(7), y(9), y(11)]);
+    await db.update(schema.profiles).set({ planConfirmedAt: new Date("2026-11-20T12:00:00Z") }).where(eq(schema.profiles.userId, a));
+    expect(await plan.yesterdayPenalty(db, a, TZ, now)).toBeNull(); // no kind chosen yet
+    await plan.savePenaltyKind(db, a, "agua");
+    expect(await plan.yesterdayPenalty(db, a, TZ, now)).toMatchObject({ day: "2026-11-25", missed: 3, amount: 750, done: false });
+    const ids = (await db.select({ id: schema.activityInstances.id }).from(schema.activityInstances).where(eq(schema.activityInstances.userId, a))).map((r) => r.id);
+    await plan.completeInstance(db, a, ids[0]!, "completa", TZ, now);
+    expect(await plan.yesterdayPenalty(db, a, TZ, now)).toMatchObject({ missed: 2, amount: 500 });
+    expect(await plan.completePenalty(db, a, "2026-11-25")).toBe(true);
+    expect(await plan.completePenalty(db, a, "2026-11-25")).toBe(false);
+    expect(await plan.yesterdayPenalty(db, a, TZ, now)).toMatchObject({ done: true });
+    await db.delete(schema.penalties).where(eq(schema.penalties.userId, a));
+    await plan.skipInstance(db, a, ids[1]!, "vida_pesada", TZ, now);
+    expect(await plan.yesterdayPenalty(db, a, TZ, now)).toBeNull();
+    await pgFails(db.insert(schema.penalties).values({ userId: a, day: "2026-11-24", kind: "agua", missed: 9, amount: 5000 }));
+    const e = await repo.exportUserData(db, a);
+    expect(Object.keys(e)).toEqual(expect.arrayContaining(["goalMeasurements", "monthlyReviews", "penalties", "weeklyReviews"]));
   });
 });

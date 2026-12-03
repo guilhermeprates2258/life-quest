@@ -7,7 +7,9 @@ import { planSnapshot } from "@/db/plan-repo";
 import { PLAN_STEPS, checkWeek, planStep, visionSeed, weeklyHours } from "@/domain/plan";
 import { focusCandidates } from "@/domain/wheel";
 import { capacity } from "@/domain/capacity";
-import { VisionStep, FocusStep, RoutineStep, GoalStep, WeekStep } from "./steps";
+import { VisionStep, FocusStep, RoutineStep, GoalStep, WeekStep, PenaltyStep } from "./steps";
+import { goalInit } from "./init";
+import { microByKey } from "@/domain/taxonomy";
 
 export const metadata = { title: "Seu plano · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -46,10 +48,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
         total={s.focus.length}
         routine={s.routine!}
         guardCount={s.guard.length}
-        existing={existing && { title: existing.title, definitionOfDone: existing.definitionOfDone ?? "", priceText: existing.priceText ?? "", pressuredAxes: existing.pressuredAxes, priceDecision: existing.priceDecision, motives: existing.motives ?? null, obstacle: existing.obstacle ?? "", ifThen: existing.ifThen ?? "", estimatedHours: existing.estimatedHours ?? 40, deadlineWeeks: existing.deadlineWeeks ?? 24 }}
+        existing={existing && goalInit(existing)}
+        visionLine={(s.vision?.identities as Record<string, string> | undefined)?.[microByKey(pending)!.axis]}
         visionValues={s.vision?.values ?? []}
       />
     );
+  } else if (step === "compensacao") {
+    body = <PenaltyStep initial={s.penaltyKind} />;
   } else if (step === "semana") {
     const acts = s.activities.map((a) => ({ ...a, period: a.period as "manha" | "tarde" | "noite" | "qualquer", difficulty: a.difficulty as "leve" | "moderada" | "exigente", anchor: a.anchor ?? "", minimumVersion: a.minimumVersion ?? "" }));
     const week = checkWeek(acts, s.routine!, s.guard);

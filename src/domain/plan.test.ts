@@ -3,6 +3,7 @@ import { addDays, checkWeek, dayList, goalViability, goalsReady, localDay, sente
 import type { Routine } from "./capacity";
 
 const vision = {
+  statement: "Em 5 anos, eu vivo com energia, perto da minha família, e construo robôs que resolvem problemas reais.",
   portrait: "Acordo às 6h e treino antes do trabalho. Almoço com calma e à noite janto com a minha família.",
   identities: { SAUDE: "cuida do corpo todo dia", RELACOES: "está presente em casa", PESSOAL: "aprende algo toda semana", PROFISSIONAL: "entrega com calma e qualidade" },
   values: ["Família", "Coragem", "Aprender"],
@@ -32,12 +33,20 @@ describe("Life Vision", () => {
   it("seeds only from the person's own Discovery answers, skipping 'não sei'", () => {
     const s = visionSeed([
       { step: "valores", answer: "família, coragem e aprender" },
-      { step: "melhor_eu", answer: "Acordo cedo e corro." },
+      { step: "visao_saude", answer: "Acordo cedo e corro 10 km" },
+      { step: "visao_profissional", answer: "Lidero um time de robótica." },
+      { step: "visao_relacoes", answer: "não sei" },
       { step: "eu_temido", answer: "não sei" },
     ]);
     expect(s.values).toEqual(["família", "coragem", "aprender"]);
-    expect(s.portrait).toBe("Acordo cedo e corro.");
+    expect(s.portrait).toBe("Acordo cedo e corro 10 km. Lidero um time de robótica.");
+    expect(s.identities.SAUDE).toBe("Acordo cedo e corro 10 km");
+    expect(s.identities.RELACOES).toBe("");
     expect(s.feared).toBe("");
+  });
+  it("needs a short declaration the person can read every day", () => {
+    expect(validateVision({ ...vision, statement: "Viver bem" })).toMatchObject({ ok: false, field: "statement" });
+    expect(validateVision({ ...vision, statement: "Uma frase. Duas frases. Três frases demais aqui." })).toMatchObject({ ok: false, field: "statement" });
   });
 });
 
@@ -77,6 +86,11 @@ const goal = {
   priceDecision: "aceito",
   obstacle: "Preguiça de manhã",
   ifThen: "Se eu acordar sem vontade, então eu calço o tênis e ando 2 minutos",
+  indicator: "km corridos sem parar",
+  unit: "km",
+  baseline: "3",
+  target: "21,1",
+  quarterNotes: ["", "", "", ""],
   estimatedHours: 60,
   deadlineWeeks: 24,
 };
@@ -91,6 +105,13 @@ describe("1-year goals with a price", () => {
     expect(validateGoal({ ...goal, priceDecision: "pendente" }, [goal.microKey])).toMatchObject({ ok: false, field: "priceDecision" });
     expect(validateGoal({ ...goal, ifThen: "Vou tentar mais" }, [goal.microKey])).toMatchObject({ ok: false, field: "ifThen" });
     expect(validateGoal(goal, ["esfera_intima:familiar"])).toMatchObject({ ok: false, field: "microKey" });
+  });
+  it("every 1-year goal is measurable: an indicator, a unit, today's value and a different target", () => {
+    const r = validateGoal(goal, [goal.microKey]);
+    expect(r.ok && r.goal).toMatchObject({ baseline: 3, target: 21.1, unit: "km" });
+    expect(validateGoal({ ...goal, indicator: "" }, [goal.microKey])).toMatchObject({ ok: false, field: "indicator" });
+    expect(validateGoal({ ...goal, target: "3" }, [goal.microKey])).toMatchObject({ ok: false, field: "target" });
+    expect(validateGoal({ ...goal, baseline: "abc" }, [goal.microKey])).toMatchObject({ ok: false, field: "baseline" });
   });
   it("the plan waits until every focus area has an accepted goal", () => {
     expect(goalsReady(["a", "b"], [{ microKey: "a", priceDecision: "aceito" }, { microKey: "b", priceDecision: "outra_rota" }])).toBe(false);
@@ -153,8 +174,10 @@ describe("plan steps and the week's instants", () => {
     expect(planStep({ ...base, vision: {} })).toBe("foco");
     expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"] })).toBe("rotina");
     expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"], routine: {}, goals: [{ microKey: "a", priceDecision: "outra_rota" }] })).toBe("metas");
-    expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"], routine: {}, goals: [{ microKey: "a", priceDecision: "aceito" }] })).toBe("semana");
-    expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"], routine: {}, goals: [{ microKey: "a", priceDecision: "aceito" }], planConfirmedAt: new Date() })).toBe("pronto");
+    expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"], routine: {}, goals: [{ microKey: "a", priceDecision: "aceito", indicator: null }] })).toBe("metas");
+    expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"], routine: {}, goals: [{ microKey: "a", priceDecision: "aceito", indicator: "km" }] })).toBe("compensacao");
+    expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"], routine: {}, goals: [{ microKey: "a", priceDecision: "aceito", indicator: "km" }], penaltyKind: "agua" })).toBe("semana");
+    expect(planStep({ ...base, vision: {}, focus: ["a"], guard: ["b"], routine: {}, goals: [{ microKey: "a", priceDecision: "aceito", indicator: "km" }], penaltyKind: "passos", planConfirmedAt: new Date() })).toBe("pronto");
   });
   it("places the week on real dates from today and skips what already passed", async () => {
     const { weekSlots } = await import("./plan");
