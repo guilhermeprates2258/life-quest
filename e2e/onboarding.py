@@ -22,7 +22,7 @@ def check(name, ok, detail=""):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        ctx = await b.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True, timezone_id=early_morning_tz())
+        ctx = await b.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True, timezone_id=early_morning_tz(), device_scale_factor=2 if os.environ.get("LQ_CLEAN") else 1)
         await ctx.add_init_script(path="node_modules/axe-core/axe.min.js")
         pg = await ctx.new_page()
         errors = []
@@ -34,7 +34,14 @@ async def main():
         a11y = {}
         async def shot(n):
             await pg.wait_for_load_state()
+            await pg.wait_for_function("() => document.title !== ''", timeout=10000)  # soft navigation swaps the title a beat later
             await pg.screenshot(path=f"{OUT}/{n}.png", full_page=True)
+            if os.environ.get("LQ_CLEAN"):  # tour shots: the fixed tab bar drawn separately by the viewer
+                os.makedirs(f"{OUT}/clean", exist_ok=True)
+                tag = await pg.add_style_tag(content=".tabbar{display:none!important}.shell.app{padding-bottom:28px!important}")
+                full = not n.startswith("28-mundo")
+                await pg.screenshot(path=f"{OUT}/clean/{n}.png", full_page=full)
+                await tag.evaluate("t => t.remove()")
             if n.startswith("13-jogo") or n.startswith("debug"): return  # the game canvas is audited separately
             # axe-core (WCAG 2 A/AA), injected through the DevTools protocol, so the page's CSP stays on
             v = await pg.evaluate("""async () => { if (!window.axe) return null;
