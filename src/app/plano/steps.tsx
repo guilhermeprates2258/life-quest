@@ -8,6 +8,9 @@ import * as P from "./actions";
 import { guarded } from "@/app/jornada/steps";
 import { AXES, AXIS_KEYS, MICROS, microByKey, type AxisKey } from "@/domain/taxonomy";
 import { IDENTITY_PREFIX, WEEKDAYS, goalViability, microLabel, sentenceCount } from "@/domain/plan";
+import { PENALTY, type PenaltyKind } from "@/domain/review";
+import { Quarters, Trail } from "@/components/Trail";
+import { cascade } from "@/domain/cascade";
 import { capacity, fromMin, type Routine } from "@/domain/capacity";
 import { selfConcordance } from "@/domain/motivation";
 import { MAX_FOCUS, MAX_GUARD } from "@/domain/wheel";
@@ -46,66 +49,127 @@ function Scale7({ value, onPick, label, low, high }: { value: number; onPick: (n
   );
 }
 
-/* ---------------------------------------------------------------- 1. Life Vision */
-export function VisionStep({ seed, quotes }: { seed: { portrait: string; values: string[]; feared: string }; quotes: string[] }) {
+/* ---------------------------------------------------------------- shared: a stepped flow (one question per screen) */
+function FlowTop({ step, total, onBack }: { step: number; total: number; onBack?: () => void }) {
+  return (
+    <div className="flow-top">
+      {onBack ? <button className="linkbtn" type="button" onClick={onBack} aria-label="Voltar">← Voltar</button> : <span />}
+      <div className="flow-bar" aria-hidden="true">{Array.from({ length: total }, (_, k) => <i key={k} data-on={k <= step} />)}</div>
+      <span className="small">{step + 1} de {total}</span>
+    </div>
+  );
+}
+
+const todayLocal = () => new Date().toLocaleDateString("sv-SE");
+
+/* ---------------------------------------------------------------- 1. Life Vision (5 years) */
+const VISION_STAGES = ["identities", "portrait", "values", "statement", "check"] as const;
+const VISION_FIELD_STAGE: Record<string, number> = { identity: 0, portrait: 1, values: 2, feared: 2, statement: 3, recognition: 4, plausibility: 4 };
+
+export function VisionStep({ seed, quotes, identities, statement: initialStatement, doneHref }: { seed: { portrait: string; values: string[]; feared: string; identities?: Record<AxisKey, string> }; quotes: string[]; identities?: Record<AxisKey, string>; statement?: string; doneHref?: string }) {
+  const router = useRouter();
+  const [stage, setStage] = useState(0);
   const [portrait, setPortrait] = useState(seed.portrait);
-  const [ids, setIds] = useState<Record<AxisKey, string>>({ SAUDE: "", RELACOES: "", PESSOAL: "", PROFISSIONAL: "" });
+  const [ids, setIds] = useState<Record<AxisKey, string>>(identities ?? seed.identities ?? { SAUDE: "", RELACOES: "", PESSOAL: "", PROFISSIONAL: "" });
   const [values, setValues] = useState<string[]>([seed.values[0] ?? "", seed.values[1] ?? "", seed.values[2] ?? ""]);
   const [feared, setFeared] = useState(seed.feared);
+  const [statement, setStatement] = useState(initialStatement ?? "");
   const [recognition, setRecognition] = useState(0);
   const [plausibility, setPlausibility] = useState(0);
+  const [clarity, setClarity] = useState(0);
   const { pending, err, run } = useAction();
   const n = sentenceCount(portrait);
   const bad = (f: string) => err?.field === f || err?.field?.startsWith(f + ".");
+  const draft = `Em 5 anos, eu vivo com ${values.filter(Boolean).map((v) => v.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " e $1")}: ${(ids.PROFISSIONAL || ids.SAUDE || "").replace(/[.!?]+$/, "").replace(/^./, (c) => c.toLowerCase())}.`;
+  const canNext = [AXIS_KEYS.every((a) => ids[a].trim().length >= 8), portrait.trim().length >= 40 && n >= 2, values.every((v) => v.trim().length >= 2), statement.trim().length >= 20, recognition > 0 && plausibility > 0][stage];
+  const save = () =>
+    run(
+      async () => {
+        const r = await P.saveVision({ statement, portrait, identities: ids, values, feared, recognition, plausibility, clarity: clarity || undefined });
+        if (r?.field) setStage(VISION_FIELD_STAGE[r.field.split(".")[0]!] ?? stage);
+        return r;
+      },
+      doneHref ? () => router.push(doneHref) : undefined,
+    );
   return (
     <>
-      <h1>Sua visão, <em>com as suas palavras</em></h1>
-      <p className="small">Um retrato de um dia comum daqui a 5 anos, quando as coisas deram certo porque você trabalhou por isso. Comece pelo que você já escreveu e ajuste.</p>
-      {quotes.length > 0 && (
-        <div className="quote">
-          <span className="kicker" style={{ color: "#b06bff" }}>O que você disse nas perguntas</span>
-          {quotes.map((q) => <q key={q}>{q}</q>)}
+      <FlowTop step={stage} total={VISION_STAGES.length} onBack={stage > 0 ? () => setStage(stage - 1) : undefined} />
+      {stage === 0 && (
+        <div className="ask">
+          <h2>Daqui a 5 anos, deu certo. <em>Quem é você</em> em cada área?</h2>
+          <p className="sub">Comece pelo que você respondeu nas perguntas. Uma frase concreta por área: o que alguém veria você fazendo.</p>
+          {AXIS_KEYS.map((a) => (
+            <label key={a} className="field">
+              <span className="label" style={{ color: AXES[a].color }}>{IDENTITY_PREFIX[a]}</span>
+              <textarea rows={2} maxLength={200} value={ids[a]} onChange={(e) => setIds((x) => ({ ...x, [a]: e.target.value }))} aria-invalid={bad(`identity.${a}`)} placeholder={IDENTITY_HINT[a]} />
+            </label>
+          ))}
         </div>
       )}
-      <label className="field">
-        <span className="label">Retrato do dia comum · {n} de 2 a 8 frases</span>
-        <textarea value={portrait} onChange={(e) => setPortrait(e.target.value)} maxLength={900} aria-invalid={bad("portrait")} placeholder="Acordo às 6h, treino antes do trabalho… Em primeira pessoa, no presente: lugar, hora, pessoas, o que você faz." />
-      </label>
-      <div className="panel stack">
-        <span className="label">Quem você é em cada eixo</span>
-        {AXIS_KEYS.map((a) => (
-          <label key={a} className="field" style={{ ["--c" as string]: AXES[a].color }}>
-            <span className="small" style={{ color: AXES[a].color }}>{IDENTITY_PREFIX[a]}…</span>
-            <input type="text" maxLength={200} value={ids[a]} onChange={(e) => setIds((x) => ({ ...x, [a]: e.target.value }))} aria-invalid={bad(`identity.${a}`)} />
-          </label>
-        ))}
-      </div>
-      <div className="panel stack">
-        <span className="label">Três valores-bússola</span>
-        <p className="small">Valores não terminam: servem para decidir entre opções.</p>
-        <div className="stack" style={{ gap: 6 }}>
-          {values.map((v, i) => <input key={i} type="text" maxLength={40} value={v} aria-label={`Valor ${i + 1}`} aria-invalid={bad("values")} onChange={(e) => setValues((x) => x.map((y, k) => (k === i ? e.target.value : y)))} />)}
+      {stage === 1 && (
+        <div className="ask">
+          <h2>Um dia comum, <em>daqui a 5 anos</em></h2>
+          <p className="sub">Em primeira pessoa, no presente: onde você acorda, com quem está, o que faz. {n} de 2 a 8 frases.</p>
+          {quotes.length > 0 && (
+            <div className="quote">
+              <span className="kicker" style={{ color: "#b06bff" }}>O que você disse nas perguntas</span>
+              {quotes.slice(0, 4).map((q) => <q key={q}>{q}</q>)}
+            </div>
+          )}
+          <textarea value={portrait} onChange={(e) => setPortrait(e.target.value)} maxLength={900} rows={6} aria-label="Retrato do dia comum" aria-invalid={bad("portrait")} placeholder="Acordo às 6h e corro 10 km antes do trabalho. Às 9h estou no laboratório…" />
         </div>
-      </div>
-      <details className="panel">
-        <summary className="label">Eu temido (opcional, só seu)</summary>
-        <p className="small">Usado só nas revisões, para lembrar o que você quer evitar.</p>
-        <textarea value={feared} onChange={(e) => setFeared(e.target.value)} maxLength={400} aria-label="Eu temido" />
-      </details>
-      <div className="panel stack">
-        <span className="label">Lendo isto, o quanto você se reconhece como quem quer ser?</span>
-        <Scale7 value={recognition} onPick={setRecognition} label="Reconhecimento de 1 a 7" low="nada" high="totalmente" />
-        <span className="label">O quanto você acredita que é possível?</span>
-        <Scale7 value={plausibility} onPick={setPlausibility} label="Plausibilidade de 1 a 7" low="nada" high="totalmente" />
-        {recognition > 0 && recognition < 5 && <p className="small">Abaixo de 5: o que está estranho? Reescreva só esse trecho e avalie de novo.</p>}
-      </div>
+      )}
+      {stage === 2 && (
+        <div className="ask">
+          <h2>Três <em>valores-bússola</em></h2>
+          <p className="sub">Não terminam nunca: servem para decidir entre duas opções. Vieram do que você disse sobre o que importa e sobre o seu legado.</p>
+          <div className="stack" style={{ gap: 8 }}>
+            {values.map((v, i) => <input key={i} type="text" maxLength={40} value={v} aria-label={`Valor ${i + 1}`} aria-invalid={bad("values")} onChange={(e) => setValues((x) => x.map((y, k) => (k === i ? e.target.value : y)))} />)}
+          </div>
+          <details>
+            <summary className="small">Eu temido (opcional, só seu)</summary>
+            <p className="small">Usado só nas revisões, para lembrar o que você quer evitar.</p>
+            <textarea value={feared} onChange={(e) => setFeared(e.target.value)} maxLength={400} aria-label="Eu temido" />
+          </details>
+        </div>
+      )}
+      {stage === 3 && (
+        <div className="ask">
+          <h2>Sua <em>declaração</em></h2>
+          <p className="sub">Uma frase que você consiga dizer em voz alta. Ela fica no topo da aba Eu e abre cada análise mensal.</p>
+          <textarea value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={220} rows={3} aria-label="Declaração da visão" aria-invalid={bad("statement")} placeholder="Em 5 anos, eu sou… e vivo…" />
+          <span className="small">{statement.trim().length} de 20 a 220 caracteres</span>
+          {!statement.trim() && values.every(Boolean) && <button type="button" className="linkbtn" onClick={() => setStatement(draft)}>Começar de um rascunho com os seus valores</button>}
+        </div>
+      )}
+      {stage === 4 && (
+        <div className="ask">
+          <blockquote className="statement">{statement}</blockquote>
+          <span className="label">Lendo isto, o quanto você se reconhece como quem quer ser?</span>
+          <Scale7 value={recognition} onPick={setRecognition} label="Reconhecimento de 1 a 7" low="nada" high="totalmente" />
+          <span className="label">O quanto você acredita que é possível em 5 anos?</span>
+          <Scale7 value={plausibility} onPick={setPlausibility} label="Plausibilidade de 1 a 7" low="nada" high="totalmente" />
+          {recognition > 0 && recognition < 5 && <p className="small">Abaixo de 5: volte e reescreva só o trecho que soa estranho.</p>}
+          <span className="label">E agora, quão clara está a direção da sua vida? <span className="small">(opcional)</span></span>
+          <Scale7 value={clarity} onPick={setClarity} label="Clareza da direção de 1 a 7" low="nada clara" high="muito clara" />
+        </div>
+      )}
       <Err err={err} />
-      <button className="btn" disabled={pending || !recognition || !plausibility} onClick={() => run(() => P.saveVision({ portrait, identities: ids, values, feared, recognition, plausibility }))}>
-        {pending ? "Salvando…" : "Aprovar minha visão"}
-      </button>
+      {stage < VISION_STAGES.length - 1 ? (
+        <button className="btn" disabled={!canNext} onClick={() => setStage(stage + 1)}>Continuar</button>
+      ) : (
+        <button className="btn" disabled={pending || !canNext} onClick={save}>{pending ? "Salvando…" : "Aprovar minha visão"}</button>
+      )}
     </>
   );
 }
+
+const IDENTITY_HINT: Record<AxisKey, string> = {
+  SAUDE: "Ex.: corro 10 km três vezes por semana e durmo antes das 23h",
+  RELACOES: "Ex.: janto com a minha família sem celular quase todas as noites",
+  PESSOAL: "Ex.: falo inglês fluente e leio um livro por mês",
+  PROFISSIONAL: "Ex.: lidero projetos de robótica que viram produto",
+};
 
 /* ---------------------------------------------------------------- 2. focus and guard line */
 export function FocusStep({ scores, suggested, important, initialFocus, initialGuard }: { scores: number[]; suggested: string[]; important: string[]; initialFocus: string[]; initialGuard: string[] }) {
@@ -121,32 +185,40 @@ export function FocusStep({ scores, suggested, important, initialFocus, initialG
       setGuard((g) => (g.includes(k) ? g.filter((x) => x !== k) : g.length >= MAX_GUARD ? g : [...g, k]));
     }
   };
+  /* one mode at a time (Foco, then Guarda) and one tappable row per area: half the buttons of a two-chip row */
+  const [mode, setMode] = useState<"foco" | "guarda">(initialFocus.length && !initialGuard.length ? "guarda" : "foco");
+  const stateOf = (k: string) => (focus.includes(k) ? "foco" : guard.includes(k) ? "guarda" : "");
   return (
     <>
       <h1>Onde colocar <em>energia</em> e o que <em>proteger</em></h1>
-      <p className="small"><b>Foco</b> (até {MAX_FOCUS}): áreas que recebem metas e atividades. <b>Guarda</b> (até {MAX_GUARD}): áreas que você não vai sacrificar enquanto persegue o foco; cada uma recebe pelo menos uma atividade por semana.</p>
-      <p className="small">Foco {focus.length}/{MAX_FOCUS} · Guarda {guard.length}/{MAX_GUARD}</p>
-      <div className="stack">
+      <div className="mode" role="group" aria-label="O que você está escolhendo">
+        <button type="button" aria-pressed={mode === "foco"} onClick={() => setMode("foco")}>Foco {focus.length}/{MAX_FOCUS}</button>
+        <button type="button" aria-pressed={mode === "guarda"} onClick={() => setMode("guarda")}>Guarda {guard.length}/{MAX_GUARD}</button>
+      </div>
+      <p className="small">{mode === "foco" ? "Foco: as áreas que recebem metas e atividades agora. As sugeridas juntam o que importa para você com as notas mais baixas." : "Guarda: o que você não vai sacrificar enquanto persegue o foco. Cada uma recebe ao menos uma atividade por semana."}</p>
+      <div className="stack" style={{ gap: 14 }}>
         {AXIS_KEYS.map((a) => (
-          <div key={a} className="stack" style={{ gap: 6, ["--c" as string]: AXES[a].color }}>
-            <h3 style={{ margin: 0, color: AXES[a].color, font: "700 15px var(--display)" }}>{AXES[a].label}</h3>
-            {MICROS.filter((m) => m.axis === a).map((m) => (
-              <div key={m.key} className="panel" style={{ padding: 8, display: "grid", gap: 6 }}>
-                <div className="row" style={{ justifyContent: "space-between" }}>
-                  <span>{m.display} {important.includes(m.key) && <span className="tag">importa</span>} {suggested.includes(m.key) && <span className="tag" style={{ ["--c" as string]: "var(--amber)" }}>sugerida</span>}</span>
-                  <b style={{ font: "700 13px var(--pix)" }}>{scores[m.index]}</b>
-                </div>
-                <div className="pair">
-                  <button type="button" className="chip" aria-pressed={focus.includes(m.key)} onClick={() => toggle(m.key, "foco")} aria-label={`Foco: ${m.display}`}>Foco</button>
-                  <button type="button" className="chip" aria-pressed={guard.includes(m.key)} onClick={() => toggle(m.key, "guarda")} aria-label={`Guarda: ${m.display}`}>Guarda</button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <section key={a} aria-label={AXES[a].label}>
+            <h2 className="period" style={{ color: AXES[a].color }}>{AXES[a].label}</h2>
+            {MICROS.filter((m) => m.axis === a).map((m) => {
+              const st = stateOf(m.key);
+              return (
+                <button key={m.key} type="button" className="pick" data-st={st} aria-pressed={st === mode} aria-label={`${mode === "foco" ? "Foco" : "Guarda"}: ${m.display}, nota ${scores[m.index]}${st ? `, marcada como ${st}` : ""}`} onClick={() => toggle(m.key, mode)}>
+                  <span className="box" aria-hidden="true">{st === "foco" ? "F" : st === "guarda" ? "G" : ""}</span>
+                  <span>{m.display}{suggested.includes(m.key) && mode === "foco" && !st ? <span className="hint"> · sugerida</span> : important.includes(m.key) && !st ? <span className="hint" style={{ color: "var(--muted)" }}> · importa</span> : null}</span>
+                  <span className="score">{scores[m.index]}</span>
+                </button>
+              );
+            })}
+          </section>
         ))}
       </div>
       <Err err={err} />
-      <button className="btn" disabled={pending || !focus.length || !guard.length} onClick={() => run(() => P.saveFocusGuard(focus, guard))}>Continuar</button>
+      {mode === "foco" && !guard.length ? (
+        <button className="btn" disabled={!focus.length} onClick={() => { setMode("guarda"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Agora a guarda</button>
+      ) : (
+        <button className="btn" disabled={pending || !focus.length || !guard.length} onClick={() => run(() => P.saveFocusGuard(focus, guard))}>Continuar</button>
+      )}
     </>
   );
 }
@@ -195,8 +267,8 @@ export function RoutineStep({ initial }: { initial: Routine | null }) {
   );
 }
 
-/* ---------------------------------------------------------------- 4. 1-year goal with a price */
-type GoalInit = { title: string; definitionOfDone: string; priceText: string; pressuredAxes: string[]; priceDecision: string; motives: number[] | null; obstacle: string; ifThen: string; estimatedHours: number; deadlineWeeks: number };
+/* ---------------------------------------------------------------- 4. measurable 1-year goal, traced to the vision */
+type GoalInit = { title: string; definitionOfDone: string; priceText: string; pressuredAxes: string[]; priceDecision: string; motives: number[] | null; obstacle: string; ifThen: string; estimatedHours: number; indicator: string; unit: string; baseline: number | null; target: number | null; startDate: string | null; quarterNotes: string[]; kind: string };
 
 const MOTIVES = [
   ["external", "Porque alguém quer ou cobra de mim"],
@@ -205,72 +277,243 @@ const MOTIVES = [
   ["intrinsic", "Porque eu gosto, me interessa"],
 ] as const;
 
-export function GoalStep({ microKey, position, total, routine, guardCount, existing, visionValues }: { microKey: string; position: number; total: number; routine: Routine; guardCount: number; existing: GoalInit | null; visionValues: string[] }) {
+/** Examples that show the shape of a good goal: an outcome in a year, with a number that moves. */
+/** For what a number would distort: four milestones, one per quarter (from the last to the first). */
+const MILESTONE_EXAMPLES: Record<AxisKey, { title: string; notes: [string, string, string, string] }> = {
+  SAUDE: { title: "Dormir bem sem depender de remédio", notes: ["Rotina de sono escrita e testada por 2 semanas", "Celular fora do quarto todas as noites", "Consulta de acompanhamento feita", "Acordo descansado na maioria dos dias"] },
+  RELACOES: { title: "Ser presente com a minha família", notes: ["Combinado o jantar sem celular com todos", "Um passeio só nosso por mês, já marcado", "Conversa franca sobre como estamos", "Eles dizem que me sentem presente"] },
+  PESSOAL: { title: "Voltar a tocar violão para mim", notes: ["Violão regulado e num lugar à vista", "Três músicas inteiras sem parar", "Tocar para alguém pela primeira vez", "Tocar virou parte da semana"] },
+  PROFISSIONAL: { title: "Mudar para a área de robótica", notes: ["Mapa de 10 empresas e conversas com 3 pessoas da área", "Um projeto pequeno publicado", "Cinco candidaturas com portfólio", "Proposta ou estágio na área"] },
+};
+const GOAL_EXAMPLES: Record<AxisKey, { title: string; indicator: string; unit: string; baseline: string; target: string }[]> = {
+  SAUDE: [
+    { title: "Correr uma meia maratona (21 km)", indicator: "km corridos sem parar", unit: "km", baseline: "3", target: "21" },
+    { title: "Chegar a 80 kg com força", indicator: "peso", unit: "kg", baseline: "92", target: "80" },
+  ],
+  RELACOES: [
+    { title: "Jantar com a família sem celular", indicator: "jantares sem celular por mês", unit: "jantares", baseline: "2", target: "16" },
+    { title: "Reatar com amigos antigos", indicator: "encontros com amigos por mês", unit: "encontros", baseline: "0", target: "4" },
+  ],
+  PESSOAL: [
+    { title: "Ler 12 livros no ano", indicator: "livros lidos", unit: "livros", baseline: "0", target: "12" },
+    { title: "Inglês para entrevistas", indicator: "nota no teste de inglês", unit: "pontos", baseline: "60", target: "95" },
+  ],
+  PROFISSIONAL: [
+    { title: "Publicar 3 projetos de robótica no GitHub", indicator: "projetos publicados", unit: "projetos", baseline: "0", target: "3" },
+    { title: "Renda extra com impressão 3D", indicator: "renda extra por mês", unit: "R$", baseline: "0", target: "1500" },
+  ],
+};
+const GOAL_STAGES = 7;
+const GOAL_FIELD_STAGE: Record<string, number> = { title: 0, definitionOfDone: 0, indicator: 1, unit: 1, baseline: 1, target: 1, quarterNotes: 1, motives: 3, priceText: 4, pressuredAxes: 4, priceDecision: 4, obstacle: 5, ifThen: 5, estimatedHours: 6, deadlineWeeks: 6 };
+const toNum = (s: string) => Number(s.trim().replace(",", "."));
+
+export function GoalStep({ microKey, position, total, routine, guardCount, existing, visionValues, visionLine, doneHref }: { microKey: string; position: number; total: number; routine: Routine; guardCount: number; existing: GoalInit | null; visionValues: string[]; visionLine?: string; doneHref?: string }) {
+  const router = useRouter();
   const m = microByKey(microKey)!;
+  const [stage, setStage] = useState(0);
+  const [kind, setKind] = useState<"numero" | "marcos">(existing?.kind === "marcos" ? "marcos" : "numero");
   const [g, setG] = useState({
     title: existing?.title ?? "",
     definitionOfDone: existing?.definitionOfDone ?? "",
+    indicator: existing?.indicator ?? "",
+    unit: existing?.unit ?? "",
+    baseline: existing?.baseline != null ? String(existing.baseline).replace(".", ",") : "",
+    target: existing?.target != null ? String(existing.target).replace(".", ",") : "",
+    quarterNotes: existing?.quarterNotes?.length === 4 ? existing.quarterNotes : ["", "", "", ""],
     priceText: existing?.priceText ?? "",
     pressuredAxes: existing?.pressuredAxes ?? [],
     obstacle: existing?.obstacle ?? "",
     ifThen: existing?.ifThen ?? "",
-    estimatedHours: existing?.estimatedHours ?? 40,
-    deadlineWeeks: existing?.deadlineWeeks ?? 24,
+    estimatedHours: existing?.estimatedHours ?? 60,
   });
   const [motives, setMotives] = useState({ external: existing?.motives?.[0] ?? 0, introjected: existing?.motives?.[1] ?? 0, identified: existing?.motives?.[2] ?? 0, intrinsic: existing?.motives?.[3] ?? 0 });
   const { pending, err, run } = useAction();
   const set = (p: Partial<typeof g>) => setG((x) => ({ ...x, ...p }));
-  const v = goalViability(routine, total, guardCount, g);
+  const v = goalViability(routine, total, guardCount, { estimatedHours: g.estimatedHours, deadlineWeeks: 52 });
   const motivesDone = Object.values(motives).every((x) => x > 0);
   const sc = motivesDone ? selfConcordance(motives) : null;
   const bad = (f: string) => err?.field === f;
-  const submit = (priceDecision: "aceito" | "outra_rota") => run(() => P.saveGoal({ microKey, ...g, motives, priceDecision }));
+  const b = toNum(g.baseline), t = toNum(g.target);
+  const startDate = existing?.startDate ?? todayLocal();
+  const measurable = g.baseline.trim() !== "" && g.target.trim() !== "" && Number.isFinite(b) && Number.isFinite(t) && b !== t ? { baseline: b, target: t, startDate } : null;
+  const milestonesOk = g.quarterNotes.every((n) => n.trim().length >= 3);
+  const quarterDates = cascade({ baseline: 0, target: 4, startDate }).quarters;
+  const canNext = [
+    g.title.trim().length >= 4 && g.definitionOfDone.trim().length >= 4,
+    kind === "marcos" ? milestonesOk : g.indicator.trim().length >= 3 && g.unit.trim().length >= 1 && measurable !== null,
+    true,
+    motivesDone,
+    g.priceText.trim().length >= 4,
+    g.obstacle.trim().length >= 4 && /\bse\b/i.test(g.ifThen) && /\bent[ãa]o\b/i.test(g.ifThen),
+    g.estimatedHours >= 1,
+  ][stage];
+  const submit = (priceDecision: "aceito" | "outra_rota") =>
+    run(
+      async () => {
+        const r = await P.saveGoal({ microKey, ...g, kind, deadlineWeeks: 52, motives, priceDecision });
+        if (r?.field) setStage(GOAL_FIELD_STAGE[r.field] ?? stage);
+        return r;
+      },
+      priceDecision === "outra_rota" ? () => { setStage(0); router.refresh(); } : doneHref ? () => router.push(doneHref) : undefined,
+    );
   return (
     <>
+      <FlowTop step={stage} total={GOAL_STAGES} onBack={stage > 0 ? () => setStage(stage - 1) : undefined} />
       <span className="tag" style={{ ["--c" as string]: AXES[m.axis].color }}>Meta {position} de {total} · {m.display}</span>
-      <h1>Em um ano, o que precisa <em>ser verdade</em>?</h1>
-      {existing?.priceDecision === "outra_rota" && <p className="okmsg">Você pediu outra rota. Mude a meta, o prazo ou o escopo até o preço fazer sentido.</p>}
-      <label className="field"><span className="label">Meta de 1 ano</span><input type="text" maxLength={120} value={g.title} onChange={(e) => set({ title: e.target.value })} aria-invalid={bad("title")} placeholder="Ex.: Correr 5 km sem parar" /></label>
-      <label className="field"><span className="label">Como vou saber que cheguei</span><input type="text" maxLength={200} value={g.definitionOfDone} onChange={(e) => set({ definitionOfDone: e.target.value })} aria-invalid={bad("definitionOfDone")} /></label>
-      <div className="panel stack">
-        <span className="label">Por que você quer isso? (1 = nada, 7 = totalmente)</span>
-        {MOTIVES.map(([k, label]) => (
-          <div key={k} className="stack" style={{ gap: 4 }}>
-            <span className="small">{label}</span>
-            <div className="scale7" role="group" aria-label={label}>
-              {[1, 2, 3, 4, 5, 6, 7].map((n) => <button key={n} type="button" aria-pressed={motives[k] === n} onClick={() => setMotives((x) => ({ ...x, [k]: n }))}>{n}</button>)}
+      {stage === 0 && (
+        <div className="ask">
+          {visionLine && <p className="from-vision"><small>Sua visão em {AXES[m.axis].label}</small>{visionLine}</p>}
+          <h2>O que precisa <em>ser verdade em 1 ano</em> para chegar lá?</h2>
+          <p className="sub">Um resultado, não um hábito. O hábito vira a atividade do dia a dia depois.</p>
+          {existing?.priceDecision === "outra_rota" && <p className="okmsg">Você pediu outra rota. Mude a meta, o alvo ou o escopo até o preço fazer sentido.</p>}
+          <label className="field"><span className="label">Meta de 1 ano</span><input type="text" maxLength={120} value={g.title} onChange={(e) => set({ title: e.target.value })} aria-invalid={bad("title")} placeholder={GOAL_EXAMPLES[m.axis][0]!.title} /></label>
+          <label className="field"><span className="label">Como vou saber que cheguei</span><input type="text" maxLength={200} value={g.definitionOfDone} onChange={(e) => set({ definitionOfDone: e.target.value })} aria-invalid={bad("definitionOfDone")} placeholder="Ex.: terminei a prova oficial de 21 km" /></label>
+          {!g.title && (
+            <div className="stack" style={{ gap: 6 }}>
+              <span className="small">Exemplos do formato:</span>
+              <div className="chips">
+                {GOAL_EXAMPLES[m.axis].map((x) => <button key={x.title} type="button" className="chip" onClick={() => { setKind("numero"); set({ title: x.title, indicator: x.indicator, unit: x.unit, baseline: x.baseline, target: x.target }); }}>{x.title}</button>)}
+                <button type="button" className="chip" onClick={() => { setKind("marcos"); set({ title: MILESTONE_EXAMPLES[m.axis].title, quarterNotes: [...MILESTONE_EXAMPLES[m.axis].notes] }); }}>{MILESTONE_EXAMPLES[m.axis].title}</button>
+              </div>
             </div>
-          </div>
-        ))}
-        {sc !== null && sc < 0 && <p className="small">Os motivos de fora pesam mais que os seus. De quem é essa meta? Se ela não for sua, vale trocar; se for, ligue-a a um valor seu{visionValues.length ? ` (${visionValues.join(", ")})` : ""}.</p>}
-      </div>
-      <div className="panel stack">
-        <span className="label">O preço: o que ela vai custar nas outras áreas?</span>
-        <textarea value={g.priceText} onChange={(e) => set({ priceText: e.target.value })} maxLength={300} aria-invalid={bad("priceText")} placeholder="Ex.: menos noites livres; acordar mais cedo; menos dinheiro para lazer" />
-        <span className="small">Quais eixos ela pressiona?</span>
-        <div className="chips">
-          {AXIS_KEYS.filter((a) => a !== m.axis).map((a) => <button key={a} type="button" className="chip" aria-pressed={g.pressuredAxes.includes(a)} onClick={() => set({ pressuredAxes: g.pressuredAxes.includes(a) ? g.pressuredAxes.filter((x) => x !== a) : [...g.pressuredAxes, a] })}>{AXES[a].label}</button>)}
+          )}
         </div>
-      </div>
-      <div className="panel stack">
-        <span className="label">Obstáculo e plano se-então</span>
-        <label className="field"><span className="small">O que em você pode atrapalhar?</span><input type="text" maxLength={200} value={g.obstacle} onChange={(e) => set({ obstacle: e.target.value })} aria-invalid={bad("obstacle")} /></label>
-        <label className="field"><span className="small">Se isso acontecer, então eu…</span><input type="text" maxLength={240} value={g.ifThen} onChange={(e) => set({ ifThen: e.target.value })} aria-invalid={bad("ifThen")} placeholder="Se eu acordar sem vontade, então eu calço o tênis e ando 2 minutos" /></label>
-      </div>
-      <div className="panel grid2">
-        <label className="field"><span className="label">Horas estimadas</span><input type="number" min={1} max={2000} value={g.estimatedHours} onChange={(e) => set({ estimatedHours: Number(e.target.value) })} aria-invalid={bad("estimatedHours")} /></label>
-        <label className="field"><span className="label">Prazo (semanas)</span><input type="number" min={4} max={52} value={g.deadlineWeeks} onChange={(e) => set({ deadlineWeeks: Number(e.target.value) })} aria-invalid={bad("deadlineWeeks")} /></label>
-      </div>
-      <div className="panel neo stack" aria-live="polite">
-        <span className="kicker">Checagem de realismo</span>
-        <p className="lead">
-          {v.reading === "confortavel" ? "Confortável: cabe com folga." : v.reading === "apertado" ? "Apertado: cabe, mas sem margem para imprevistos." : `Irreal no ritmo atual. No mesmo ritmo, levaria cerca de ${Number.isFinite(v.feasibleWeeks) ? v.feasibleWeeks : "∞"} semanas.`}
-        </p>
-        <p className="small">{(v.hoursPerWeek / Math.max(1, total)).toFixed(1)} h por semana para esta meta · {g.estimatedHours} h × 1,5 de folga contra a falácia do planejamento.</p>
+      )}
+      {stage === 1 && (
+        <div className="ask">
+          <h2>Como <em>acompanhar</em> o caminho?</h2>
+          <div className="mode" role="group" aria-label="Como acompanhar a meta">
+            <button type="button" aria-pressed={kind === "numero"} onClick={() => setKind("numero")}>Um número</button>
+            <button type="button" aria-pressed={kind === "marcos"} onClick={() => setKind("marcos")}>Marcos</button>
+          </div>
+          {kind === "numero" ? (
+            <>
+              <p className="sub">Um número que você consegue checar todo mês. É ele que diz se você está na rota.</p>
+              <div className="grid2">
+                <label className="field" style={{ gridColumn: "1 / -1" }}><span className="label">O que medir</span><input type="text" maxLength={60} value={g.indicator} onChange={(e) => set({ indicator: e.target.value })} aria-invalid={bad("indicator")} placeholder={GOAL_EXAMPLES[m.axis][0]!.indicator} /></label>
+                <label className="field"><span className="label">Unidade</span><input type="text" maxLength={20} value={g.unit} onChange={(e) => set({ unit: e.target.value })} aria-invalid={bad("unit")} placeholder={GOAL_EXAMPLES[m.axis][0]!.unit} /></label>
+                <span />
+                <label className="field"><span className="label">Hoje</span><input type="text" inputMode="decimal" value={g.baseline} onChange={(e) => set({ baseline: e.target.value })} aria-invalid={bad("baseline")} placeholder={GOAL_EXAMPLES[m.axis][0]!.baseline} /></label>
+                <label className="field"><span className="label">Em 1 ano</span><input type="text" inputMode="decimal" value={g.target} onChange={(e) => set({ target: e.target.value })} aria-invalid={bad("target")} placeholder={GOAL_EXAMPLES[m.axis][0]!.target} /></label>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="sub">Para o que um número distorceria (estar presente, um traço seu, algo que depende de outras pessoas): o que precisa ser verdade ao fim de cada trimestre. Comece pelo último.</p>
+              {[3, 2, 1, 0].map((i) => (
+                <label key={i} className="field">
+                  <span className="label">Marco do T{i + 1} <span className="small">· até {new Date(quarterDates[i]!.date + "T12:00:00Z").toLocaleDateString("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" })}</span></span>
+                  <input type="text" maxLength={120} value={g.quarterNotes[i]} aria-invalid={bad("quarterNotes")} onChange={(e) => set({ quarterNotes: g.quarterNotes.map((x, k) => (k === i ? e.target.value : x)) })} placeholder={MILESTONE_EXAMPLES[m.axis].notes[i]} />
+                </label>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+      {stage === 2 && kind === "marcos" && (
+        <div className="ask">
+          <h2>O ano, <em>marco a marco</em></h2>
+          {visionLine && <p className="from-vision"><small>Sua visão em {AXES[m.axis].label}</small>{visionLine}</p>}
+          <ol className="trail" aria-label="Marcos do ano">
+            {[0, 1, 2, 3].map((i) => <li key={i}><span className="t-label">T{i + 1}<small> · até {new Date(quarterDates[i]!.date + "T12:00:00Z").toLocaleDateString("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" })}</small></span><span className="t-value">{g.quarterNotes[i]}</span></li>)}
+          </ol>
+          <p className="sub">Na análise do mês você marca o que já está pronto. Um marco atrasado pede atenção; dois, uma decisão.</p>
+        </div>
+      )}
+      {stage === 2 && kind === "numero" && measurable && (
+        <div className="ask">
+          <h2>O ano, <em>de trás para frente</em></h2>
+          <p className="sub">O app divide o caminho em semestre, trimestres e meses. Se quiser, diga o que precisa estar pronto em cada trimestre, começando pelo último.</p>
+          <Quarters g={measurable} unit={g.unit} />
+          <Trail g={measurable} unit={g.unit} vision={visionLine} today={measurable.startDate} compact />
+          <details>
+            <summary className="small">Marcos por trimestre (opcional)</summary>
+            <div className="stack" style={{ gap: 8 }}>
+              {[3, 2, 1, 0].map((i) => (
+                <label key={i} className="field"><span className="small">Até o fim do T{i + 1}, já…</span><input type="text" maxLength={120} value={g.quarterNotes[i]} onChange={(e) => set({ quarterNotes: g.quarterNotes.map((x, k) => (k === i ? e.target.value : x)) })} /></label>
+              ))}
+            </div>
+          </details>
+        </div>
+      )}
+      {stage === 3 && (
+        <div className="ask">
+          <h2>Por que <em>você</em> quer isso?</h2>
+          <p className="sub">1 = nada, 7 = totalmente. Metas que são suas duram mais.</p>
+          {MOTIVES.map(([k, label]) => (
+            <div key={k} className="stack" style={{ gap: 4 }}>
+              <span className="small">{label}</span>
+              <div className="scale7" role="group" aria-label={label}>
+                {[1, 2, 3, 4, 5, 6, 7].map((n) => <button key={n} type="button" aria-pressed={motives[k] === n} onClick={() => setMotives((x) => ({ ...x, [k]: n }))}>{n}</button>)}
+              </div>
+            </div>
+          ))}
+          {sc !== null && sc < 0 && <p className="callout">Os motivos de fora pesam mais que os seus. De quem é essa meta? Se for sua, ligue-a a um valor seu{visionValues.length ? ` (${visionValues.join(", ")})` : ""}.</p>}
+        </div>
+      )}
+      {stage === 4 && (
+        <div className="ask">
+          <h2>O <em>preço</em></h2>
+          <p className="sub">Nenhuma meta é de graça. O que ela vai custar nas outras áreas?</p>
+          <textarea value={g.priceText} onChange={(e) => set({ priceText: e.target.value })} maxLength={300} aria-label="O preço" aria-invalid={bad("priceText")} placeholder="Ex.: menos noites livres; acordar mais cedo; menos dinheiro para lazer" />
+          <span className="small">Quais áreas ela pressiona?</span>
+          <div className="chips">
+            {AXIS_KEYS.filter((a) => a !== m.axis).map((a) => <button key={a} type="button" className="chip" aria-pressed={g.pressuredAxes.includes(a)} onClick={() => set({ pressuredAxes: g.pressuredAxes.includes(a) ? g.pressuredAxes.filter((x) => x !== a) : [...g.pressuredAxes, a] })}>{AXES[a].label}</button>)}
+          </div>
+        </div>
+      )}
+      {stage === 5 && (
+        <div className="ask">
+          <h2>O que em você <em>pode atrapalhar</em>?</h2>
+          <label className="field"><span className="label">Obstáculo</span><input type="text" maxLength={200} value={g.obstacle} onChange={(e) => set({ obstacle: e.target.value })} aria-invalid={bad("obstacle")} placeholder="Ex.: cansaço depois do trabalho" /></label>
+          <label className="field"><span className="label">Se isso acontecer, então eu…</span><input type="text" maxLength={240} value={g.ifThen} onChange={(e) => set({ ifThen: e.target.value })} aria-invalid={bad("ifThen")} placeholder="Se eu chegar cansado, então eu calço o tênis e ando 2 minutos" /></label>
+        </div>
+      )}
+      {stage === 6 && (
+        <div className="ask">
+          <h2>Cabe na sua <em>semana</em>?</h2>
+          <label className="field"><span className="label">Horas totais estimadas no ano</span><input type="number" min={1} max={2000} value={g.estimatedHours} onChange={(e) => set({ estimatedHours: Number(e.target.value) })} aria-invalid={bad("estimatedHours")} /></label>
+          <div className="callout" aria-live="polite">
+            <p><b>{v.reading === "confortavel" ? "Confortável: cabe com folga." : v.reading === "apertado" ? "Apertado: cabe, mas sem margem para imprevistos." : `Irreal no ritmo atual: levaria cerca de ${Number.isFinite(v.feasibleWeeks) ? v.feasibleWeeks : "∞"} semanas.`}</b></p>
+            <p className="small">{(v.hoursPerWeek / Math.max(1, total)).toFixed(1)} h por semana para esta meta · {g.estimatedHours} h × 1,5 de folga contra a falácia do planejamento.</p>
+          </div>
+        </div>
+      )}
+      <Err err={err} />
+      {stage < GOAL_STAGES - 1 ? (
+        <button className="btn" disabled={!canNext} onClick={() => setStage(stage + 1)}>Continuar</button>
+      ) : (
+        <>
+          <button className="btn" disabled={pending || !canNext} onClick={() => submit("aceito")}>Aceito esse preço</button>
+          <button className="linkbtn" disabled={pending} onClick={() => submit("outra_rota")}>Quero outra rota</button>
+        </>
+      )}
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- compensation (water or steps) */
+export function PenaltyStep({ initial, doneHref }: { initial: PenaltyKind | null; doneHref?: string }) {
+  const router = useRouter();
+  const [kind, setKind] = useState<PenaltyKind | null>(initial);
+  const { pending, err, run } = useAction();
+  return (
+    <>
+      <div className="ask">
+        <h2>Se ficar algo <em>sem fazer</em>…</h2>
+        <p className="sub">No dia seguinte você compensa com algo bom para o corpo. Escolha a moeda:</p>
+        <div className="choices">
+          {(["agua", "passos"] as const).map((k) => (
+            <button key={k} type="button" className="choice" aria-pressed={kind === k} onClick={() => setKind(k)}>
+              <span className="ic" aria-hidden="true">{k === "agua" ? "≈" : "»"}</span>
+              <span>{PENALTY[k].label}<small>{k === "agua" ? `+${PENALTY.agua.per} mL por atividade, no máximo +1 L no dia` : `+${PENALTY.passos.per.toLocaleString("pt-BR")} passos por atividade, no máximo +${PENALTY.passos.max.toLocaleString("pt-BR")}`}</small></span>
+            </button>
+          ))}
+        </div>
+        <p className="small">Num dia marcado como &ldquo;a vida está pesada&rdquo; não há compensação: o plano encolhe. Se você tem restrição médica de líquidos, escolha passos. Dá para trocar depois na aba Eu.</p>
       </div>
       <Err err={err} />
-      <button className="btn" disabled={pending || !motivesDone} onClick={() => submit("aceito")}>Aceito esse preço</button>
-      <button className="btn ghost" disabled={pending || !motivesDone} onClick={() => submit("outra_rota")}>Quero outra rota</button>
+      <button className="btn" disabled={pending || !kind} onClick={() => run(() => P.setPenaltyKind(kind), doneHref ? () => router.push(doneHref) : undefined)}>Continuar</button>
     </>
   );
 }
@@ -309,7 +552,7 @@ export function WeekStep({ focus, guard, goals, activities, week, ceilingMin, we
                 <span className="small">{x.durationMin} min · {PERIOD_LABEL[x.period]} · {WEEKDAYS.filter((_, i) => x.days & (1 << i)).join(", ")}</span>
                 <span className="small">Depois de {x.anchor} · versão de 2 min: {x.minimumVersion}</span>
                 {out && <p className="err">Não cabe em pelo menos um dos dias. Diminua a duração, mude o período ou tire um dia.</p>}
-                <button className="btn ghost sm" disabled={pending} onClick={() => run(() => P.removeActivity(x.id))}>Remover</button>
+                <button className="linkbtn" disabled={pending} onClick={() => run(() => P.removeActivity(x.id))}>Remover</button>
               </div>
             );
           })}

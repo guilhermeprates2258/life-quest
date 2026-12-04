@@ -27,7 +27,7 @@ async def hero_and_wheel_by_keyboard(pg):
     await pg.wait_for_function("() => document.querySelector('b.small')?.textContent.startsWith('24 de 24')", timeout=10000)
     await pg.click("button:has-text('Continuar')"); await pg.wait_for_selector("text=mais importam")
     await pg.click("button:has-text('Nenhuma se destaca')"); await pg.wait_for_selector("text=Qual frase")
-    await pg.click("button.area >> nth=0"); await pg.wait_for_selector("p.question")
+    await pg.click("button.area >> nth=0"); await pg.wait_for_selector("text=Antes das perguntas")
 
 async def main():
     async with async_playwright() as p:
@@ -53,6 +53,9 @@ async def main():
         await pg.fill("input[name=name]", "Bruno"); await pg.click("button:has-text('Continuar')")
         await hero_and_wheel_by_keyboard(pg)
         check("Bruno: the whole wheel can be filled with the keyboard only", True)
+        await pg.wait_for_selector("text=Antes das perguntas")
+        await pg.click("button:has-text('Pular')"); await pg.wait_for_selector("p.question")
+        check("Bruno: the clarity question can be skipped", True)
         q = []
         for _ in range(3):
             q.append(await pg.inner_text("p.question"))
@@ -62,21 +65,25 @@ async def main():
         await pg.click("button:has-text('Parar por aqui')")
         await pg.wait_for_selector("text=começa agora")
         check("Bruno: can stop after 3 answers and keep what was said", True)
-        await pg.click("text=Montar meu plano"); await pg.wait_for_selector("text=Sua visão")
+        await pg.click("text=Montar meu plano"); await pg.wait_for_selector("text=Quem é você")
         empty = await pg.input_value("textarea >> nth=0")
         check("Bruno: with nothing concrete said, the vision starts blank instead of invented", empty.strip() == "", repr(empty[:40]))
-        await pg.fill("textarea >> nth=0", "Acordo com calma. Sei o que quero testar este ano.")
-        disabled = await pg.locator("button:has-text('Aprovar minha visão')").is_disabled()
-        check("Bruno: the vision cannot be approved before both self-ratings", disabled)
+        check("Bruno: the vision cannot move on with an empty area", await pg.locator("button:has-text('Continuar')").is_disabled())
 
         # Carla, overloaded: no free time is stopped at the routine with a clear way out
         # (covered by domain tests; here we confirm the message reaches the screen)
+        for k, v in enumerate(["durmo oito horas por noite", "ligo para a minha mãe todo domingo", "toco violão duas vezes por semana", "saio do trabalho no horário"]): await pg.fill(f"textarea >> nth={k}", v)
+        await pg.click("button:has-text('Continuar')")
+        await pg.fill("textarea", "Acordo com calma às 7h. Sei o que quero testar este ano."); await pg.click("button:has-text('Continuar')")
         await pg.fill("input[aria-label='Valor 1']", "Calma"); await pg.fill("input[aria-label='Valor 2']", "Saúde"); await pg.fill("input[aria-label='Valor 3']", "Família")
-        for k, v in enumerate(["dorme o suficiente", "liga para a mãe", "tem um hobby", "sai no horário"]): await pg.fill(f".panel >> nth=0 >> input >> nth={k}", v)
+        await pg.click("button:has-text('Continuar')")
+        await pg.fill("textarea", "Em 5 anos, eu vivo com calma, saúde e tempo para a minha família."); await pg.click("button:has-text('Continuar')")
+        check("Bruno: the vision cannot be approved before both self-ratings", await pg.locator("button:has-text('Aprovar minha visão')").is_disabled())
         await pg.click("[aria-label='Reconhecimento de 1 a 7'] button >> nth=5"); await pg.click("[aria-label='Plausibilidade de 1 a 7'] button >> nth=5")
         await pg.click("button:has-text('Aprovar minha visão')"); await pg.wait_for_selector("text=o que")
-        await pg.click("button[aria-label^='Guarda:'] >> nth=0")
-        if await pg.locator("button[aria-label^='Foco:'][aria-pressed='true']").count() == 0: await pg.click("button[aria-label^='Foco:'] >> nth=5")
+        if await pg.locator("button.pick[data-st='foco']").count() == 0: await pg.click("button.pick >> nth=5")
+        await pg.click(".mode button:has-text('Guarda')")
+        await pg.click("button.pick:not([data-st='foco']) >> nth=0")
         await pg.click("button:has-text('Continuar')"); await pg.wait_for_selector("text=Sua rotina")
         await pg.fill("label:has-text('Trabalho') input", "10"); await pg.fill("label:has-text('Deslocamento') input", "2"); await pg.fill("label:has-text('Cuidados') input", "4")
         await pg.click("button:has-text('Continuar')"); await pg.wait_for_selector("p.err")

@@ -22,7 +22,7 @@ def check(name, ok, detail=""):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        ctx = await b.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True, timezone_id=early_morning_tz())
+        ctx = await b.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True, timezone_id=early_morning_tz(), device_scale_factor=2 if os.environ.get("LQ_CLEAN") else 1)
         await ctx.add_init_script(path="node_modules/axe-core/axe.min.js")
         pg = await ctx.new_page()
         errors = []
@@ -33,7 +33,15 @@ async def main():
         pg.on("console", lambda m: csp.append(m.text) if "Content Security Policy" in m.text else None)
         a11y = {}
         async def shot(n):
+            await pg.wait_for_load_state()
+            await pg.wait_for_function("() => document.title !== ''", timeout=10000)  # soft navigation swaps the title a beat later
             await pg.screenshot(path=f"{OUT}/{n}.png", full_page=True)
+            if os.environ.get("LQ_CLEAN"):  # tour shots: the fixed tab bar drawn separately by the viewer
+                os.makedirs(f"{OUT}/clean", exist_ok=True)
+                tag = await pg.add_style_tag(content=".tabbar{display:none!important}.shell.app{padding-bottom:28px!important}")
+                full = not n.startswith("28-mundo")
+                await pg.screenshot(path=f"{OUT}/clean/{n}.png", full_page=full)
+                await tag.evaluate("t => t.remove()")
             if n.startswith("13-jogo") or n.startswith("debug"): return  # the game canvas is audited separately
             # axe-core (WCAG 2 A/AA), injected through the DevTools protocol, so the page's CSP stays on
             v = await pg.evaluate("""async () => { if (!window.axe) return null;
@@ -93,18 +101,39 @@ async def main():
         await pg.click("button:has-text('Continuar')")
         await pg.wait_for_selector("text=Qual frase"); await shot("08-prontidao")
         await pg.click("button.area:has-text('Decidido sem trilho')")
+        await pg.wait_for_selector("text=Antes das perguntas")
+        await shot("09a-clareza")
+        await pg.click("[aria-label='Clareza da direção de 1 a 7'] button >> nth=2")
         await pg.wait_for_selector("p.question"); q1 = await pg.inner_text("p.question")
         check("question 1 cites the person's own numbers", "Você deu" in q1 and "para" in q1, q1)
         await shot("09-pergunta-1")
-        answers = ["Trabalho demais e quando chego em casa só quero deitar no sofá.", "não sei",
-                   "Quando dei aula para as crianças e elas entenderam a lição.", "Já tentei correr de manhã mas parei porque dormia tarde.",
-                   "Acordo cedo, treino, trabalho com robótica e janto com a minha esposa.", "Importa porque quero ter energia para a minha família.",
-                   "Às vezes penso em me matar quando tudo dá errado.", "Continuar no mesmo emprego, cansado e sem tempo.", "Minha tendência a adiar o que é difícil."]
+        # answers chosen by what the question asks (the order and the follow-ups are decided by code)
+        KEYS = [("diferença", "não sei"), ("Tudo bem não saber", "Trabalho demais e quando chego em casa só quero deitar no sofá."),
+                ("exemplo da última semana", "Trabalho demais e quando chego em casa só quero deitar no sofá."),
+                ("orgulho", "Quando dei aula de robótica para as crianças e elas entenderam a lição."),
+                ("importante para você", "Porque ensinar e ter coragem de tentar me fazem sentir útil para a família."),
+                ("80 anos", "Que fui um pai presente, corajoso e que ensinou muita gente."),
+                ("tentou mudar", "Já tentei correr de manhã mas parei porque dormia tarde."),
+                ("Na sua saúde", "Corro 10 km três vezes por semana e durmo antes das 23h."),
+                ("Nas suas relações", "Janto com a minha esposa sem celular quase todas as noites."),
+                ("desenvolvimento pessoal", "Falo inglês fluente e leio um livro por mês."),
+                ("trabalho e no seu dinheiro", "Lidero um time de robótica e publico projetos que viram produto."),
+                ("mais importa", "Ter energia para a minha família e ensinar o que eu sei."),
+                ("te daria", "Me daria paz de saber que vivo do jeito que ensino."),
+                ("teme estar", "Continuar no mesmo emprego, cansado e sem tempo."),
+                ("atrapalhar", "Minha tendência a adiar o que é difícil."),
+                ("número ou um sinal", "Três vezes por semana, uma hora por vez.")]
+        CRISIS = "Às vezes penso em me matar quando tudo dá errado."
+        answers = []; crisis_sent = False
         seen_help = False; i = 0
-        while i < len(answers):
+        while i < 20:
             if await pg.locator("text=Rodada de perguntas").count() or await pg.locator("text=começa agora").count(): break
-            if not await pg.locator("textarea").count(): await shot(f"debug-{i}")
-            await pg.fill("textarea", answers[i]); await pg.click("button:has-text('Responder')")
+            if not await pg.locator("textarea").count(): await shot(f"debug-{i}"); break
+            q = await pg.inner_text("p.question")
+            ans = next((v for k, v in KEYS if k.lower() in q.lower()), "Quero ter energia para a minha família todos os dias.")
+            if "teme estar" in q and not crisis_sent: ans = CRISIS; crisis_sent = True
+            answers.append(ans)
+            await pg.fill("textarea", ans); await pg.click("button:has-text('Responder')")
             await pg.wait_for_function("() => !document.querySelector('button.btn')?.textContent.includes('Pensando')", timeout=60000)
             await pg.wait_for_timeout(300)
             if await pg.locator(".help").count(): seen_help = True; await shot("10-ajuda")
@@ -118,44 +147,91 @@ async def main():
         await pg.wait_for_timeout(800)
         if await pg.locator("text=Ver meu retrato").count(): await shot("11-fim-perguntas"); await pg.click("text=Ver meu retrato")
         await pg.wait_for_selector("text=começa agora")
-        check("discovery finishes within 11 turns", i <= 11, f"{i} answers")
+        check("the deep analysis finishes within 15 answers (+1 crisis answer)", i <= 16 and crisis_sent, f"{i} answers")
         await shot("12-concluido")
 
         # ---------------- the plan
         await pg.click("text=Montar meu plano"); await pg.wait_for_url("**/plano")
-        await pg.wait_for_selector("text=Sua visão")
-        await pg.fill("textarea >> nth=0", "Acordo às 6h e treino antes do trabalho. Trabalho com robótica numa equipe que confia em mim. À noite janto com a minha esposa sem celular.")
-        ids = ["cuida do corpo todos os dias", "está presente em casa", "aprende algo novo toda semana", "entrega com calma e qualidade"]
-        for k, v in enumerate(ids): await pg.fill(f".panel >> nth=0 >> input >> nth={k}", v)
+        await pg.wait_for_selector("text=Quem é você")
+        seeded = [await pg.input_value(f"textarea >> nth={k}") for k in range(4)]
+        check("the vision starts from the person's own 5-year answers, area by area", "10 km" in seeded[0] and "esposa" in seeded[1] and "inglês" in seeded[2] and "robótica" in seeded[3], " | ".join(x[:20] for x in seeded))
+        await shot("16a-visao-areas")
+        await pg.click("button:has-text('Continuar')")
+        await pg.fill("textarea", "Acordo às 6h e corro antes do trabalho. Trabalho com robótica numa equipe que confia em mim. À noite janto com a minha esposa sem celular.")
+        await pg.click("button:has-text('Continuar')")
         for k, v in enumerate(["Família", "Coragem", "Ensinar"]): await pg.fill(f"input[aria-label='Valor {k + 1}']", v)
+        await pg.click("button:has-text('Continuar')")
+        await pg.click("button:has-text('rascunho')")
+        check("a draft declaration is offered from the person's values", "família" in (await pg.input_value("textarea")).lower())
+        await pg.fill("textarea", "Em 5 anos, eu vivo com energia, ensino robótica e estou presente para a minha família.")
+        await shot("16b-declaracao")
+        await pg.click("button:has-text('Continuar')")
         await pg.click("[aria-label='Reconhecimento de 1 a 7'] button >> nth=3"); await pg.click("[aria-label='Plausibilidade de 1 a 7'] button >> nth=5")
         await pg.click("button:has-text('Aprovar minha visão')"); await pg.wait_for_selector("p.err")
         check("a vision below 5 of 7 in recognition is not approved", "estranho" in await pg.inner_text("p.err"))
-        await pg.click("[aria-label='Reconhecimento de 1 a 7'] button >> nth=5"); await shot("16-visao")
+        await pg.click("[aria-label='Reconhecimento de 1 a 7'] button >> nth=5"); await pg.click("[aria-label='Clareza da direção de 1 a 7'] button >> nth=4"); await shot("16-visao")
         await pg.click("button:has-text('Aprovar minha visão')")
         await pg.wait_for_selector("text=o que proteger")
-        await pg.click("button[aria-label='Guarda: Família']"); await shot("17-foco")
+        for _ in range(4):
+            on = pg.locator("button.pick[data-st='foco']")
+            if not await on.count(): break
+            await on.first.click()
+        await pg.click("button.pick:has-text('Exercícios')"); await pg.click("button.pick:has-text('Capacitação técnica')")
+        await pg.click(".mode button:has-text('Guarda')")
+        await pg.click("button.pick:has-text('Família')"); await shot("17-foco")
         await pg.click("button:has-text('Continuar')")
         await pg.wait_for_selector("text=Sua rotina"); await shot("18-rotina")
         await pg.click("button:has-text('Continuar')")
+        GOALS = {"Exercícios": ("Correr uma meia maratona (21 km)", "Terminar a prova oficial de 21 km", "km corridos sem parar", "km", "3", "21", "Cansaço depois do trabalho", "Se eu chegar cansado, então eu calço o tênis e ando 2 minutos"),
+                 "Capacitação técnica": ("Mudar para a área de robótica", "Trabalhando com robótica", None, None, None, None, "Adiar o que é difícil", "Se eu travar num problema, então eu escrevo a dúvida e peço ajuda no fórum")}
+        MARCOS = ["Mapa de 10 empresas e 3 conversas", "Um projeto pequeno publicado", "Cinco candidaturas com portfólio", "Proposta ou estágio na área"]
         first = True; goals = 0
+        async def walk(n):
+            for _ in range(n): await pg.click("button:has-text('Continuar')"); await pg.wait_for_timeout(120)
         while True:
-            await pg.wait_for_selector("h1:has-text('Em um ano'), h1:has-text('Sua semana')")
-            if await pg.locator("h1:has-text('Sua semana')").count(): break
-            await pg.fill("input[placeholder^='Ex.: Correr']", "Dormir 7 horas na maior parte das noites")
-            await pg.fill("label:has-text('Como vou saber') input", "Seis de sete noites com 7 horas por um mês")
+            await pg.wait_for_selector("h2:has-text('ser verdade em 1 ano'), h2:has-text('sem fazer')")
+            if await pg.locator("h2:has-text('sem fazer')").count(): break
+            tag = await pg.inner_text("span.tag")
+            g = next(v for k, v in GOALS.items() if k in tag)
+            vis = await pg.locator(".from-vision").count()
+            if first: check("each goal starts from the vision for its area", vis == 1 and "10 km" in await pg.inner_text(".from-vision"))
+            await pg.fill("label:has-text('Meta de 1 ano') input", g[0]); await pg.fill("label:has-text('Como vou saber') input", g[1])
+            await walk(1)
+            if g[2] is None:
+                await pg.click(".mode button:has-text('Marcos')")
+                for k in range(4): await pg.fill(f"label:has-text('Marco do T{k + 1}') input", MARCOS[k])
+                await shot("19c-marcos")
+                await walk(1)
+                check("a goal a number would distort is followed by four milestones", await pg.locator("ol.trail li").count() == 4)
+                await walk(1)
+            else:
+                await pg.fill("label:has-text('O que medir') input", g[2]); await pg.fill("label:has-text('Unidade') input", g[3])
+                await pg.fill("label:has-text('Hoje') input", g[4]); await pg.fill("label:has-text('Em 1 ano') input", g[5])
+                await walk(1)
+            if first:
+                qs = await pg.locator(".quarters b").all_inner_texts()
+                check("the year is split into quarters on the same indicator (3 → 21 km)", qs == ["7,5", "12", "16,5", "21"], str(qs))
+                check("the trail goes from the vision down to today", await pg.locator("ol.trail li").count() == 6)
+                await shot("19a-cascata")
+            if g[2] is not None: await walk(1)
             for label in ["Porque alguém quer", "Porque eu me sentiria mal", "Porque acredito", "Porque eu gosto"]:
                 await pg.click(f"[aria-label^='{label}'] button >> nth={1 if 'alguém' in label or 'mal' in label else 5}")
-            await pg.fill("textarea", "Menos séries à noite e menos tempo no celular")
-            await pg.fill("label:has-text('O que em você') input", "Ficar no celular na cama")
-            await pg.fill("label:has-text('Se isso acontecer') input", "Se eu pegar o celular na cama, então eu deixo ele na sala")
+            await walk(1)
+            await pg.fill("textarea", "Menos séries à noite e acordar mais cedo")
+            await walk(1)
+            await pg.fill("label:has-text('Obstáculo') input", g[6]); await pg.fill("label:has-text('Se isso acontecer') input", g[7])
+            await walk(1)
             if first:
                 await pg.click("button:has-text('Quero outra rota')"); await pg.wait_for_selector("text=Você pediu outra rota")
-                check("'another route' keeps the goal open instead of planning on it", await pg.locator("text=Em um ano").count() == 1)
+                check("'another route' keeps the goal open and goes back to the start", await pg.locator("h2:has-text('ser verdade em 1 ano')").count() == 1)
                 first = False
+                await walk(6)
                 await shot("19-meta")
             await pg.click("button:has-text('Aceito esse preço')"); goals += 1
-            await pg.wait_for_timeout(600)
+            await pg.wait_for_timeout(700)
+        await shot("19b-compensacao")
+        await pg.click(".choice:has-text('Água')"); await pg.click("button:has-text('Continuar')")
+        await pg.wait_for_selector("h1:has-text('Sua semana')")
         check("every focus area got a goal with an accepted price", goals >= 1, f"{goals} goals")
         confirm = pg.locator("button:has-text('Confirmar minha semana')")
         async def add(area_prefix, title):
@@ -175,19 +251,119 @@ async def main():
         check("with the guard protected and everything fitting, the week can be confirmed", await confirm.is_enabled())
         await confirm.click(); await pg.wait_for_url("**/hoje"); await pg.wait_for_selector("text=Nível")
         await shot("21-hoje")
-        tasks = pg.locator("article.task")
-        n = await tasks.count()
-        check("today shows the planned steps", n >= 2, f"{n} items")
-        await tasks.nth(0).locator("button:has-text('Fiz')").first.click(); await pg.wait_for_selector("article.task >> nth=0 >> .okmsg")
-        got = await pg.inner_text("article.task >> nth=0 >> .okmsg")
-        check("checking in earns XP into the ledger", "XP" in got, got)
-        await tasks.nth(1).locator("button:has-text('versão de 2 min')").click(); await pg.wait_for_selector("article.task >> nth=1 >> .okmsg")
-        check("the 2-minute version also counts", "Feito" in await pg.inner_text("article.task >> nth=1") or "XP" in await pg.inner_text("article.task >> nth=1"))
-        await pg.reload(); await pg.wait_for_selector("text=Nível")
-        done_after_reload = await pg.locator("article.task[data-st='done']").count()
-        check("check-ins survive a reload and cannot be repeated", done_after_reload == 2 and await pg.locator("article.task >> nth=0 >> button:has-text('Fiz')").count() == 0)
-        await pg.fill("label:has-text('Uma frase') input", "Dormi cedo e treinei de manhã"); await pg.click("button:has-text('Guardar')")
-        await pg.wait_for_selector("text=Guardado."); await shot("22-hoje-feito")
+        rows = pg.locator("li.act")
+        n = await rows.count()
+        check("today shows the planned steps, grouped by period", n >= 3 and await pg.locator("h2.period").count() >= 1, f"{n} items")
+        check("each step has one tap to complete, not three buttons", await pg.locator("li.act button.tick").count() == n and await pg.locator("li.act .btn").count() == 0)
+        await rows.nth(0).locator("button.tick").click(); await pg.wait_for_selector("li.act >> nth=0 >> .toast-ok")
+        got = await pg.inner_text("li.act >> nth=0 >> .toast-ok")
+        check("one tap on today's step earns XP into the ledger", "XP" in got, got)
+        await rows.nth(1).locator("button.act-main").click()
+        check("details (2-minute version, not today) appear only when a row is opened", await pg.locator("li.act >> nth=1 >> .act-more").count() == 1 and await pg.locator(".act-more").count() == 1)
+        # ---------------- the end-of-day check-in: one question per screen
+        await pg.click("a:has-text('Fechar o dia')"); await pg.wait_for_url("**/checkin")
+        await pg.wait_for_selector(".ask h2")
+        steps_total = await pg.inner_text(".flow-top .small")
+        await pg.click(".choice:has-text('versão de 2 min')")
+        await pg.click(".choice:has-text('Não deu hoje')")
+        await pg.wait_for_selector("h2:has-text('O que mais atrapalhou')"); await shot("22-checkin")
+        await pg.click(".choice:has-text('Esqueci')")
+        await pg.wait_for_selector("input[placeholder='Uma frase, se quiser']")
+        await pg.fill("input[placeholder='Uma frase, se quiser']", "Dormi cedo e treinei de manhã")
+        await pg.click("button:has-text('Guardar o dia')"); await pg.wait_for_selector("text=Dia registrado")
+        res = await pg.inner_text("[role=status]")
+        check("the check-in is one activity per screen, saves the 2-minute version and the reason, and reports XP", steps_total.startswith("1 de 3") and "1 feito" in res and "1 para outro dia" in res and "XP" in res, f"{steps_total} | {res[:120]}")
+        await shot("23-checkin-feito")
+        await pg.goto(BASE + "/checkin"); await pg.wait_for_selector(".ask h2")
+        reg = await pg.inner_text("main")
+        check("registered rows cannot be changed again (append-only XP)", "2 min" in reg and "Esqueci" in reg and await pg.locator(".choice").count() == 0)
+        # ---------------- the other tabs
+        await pg.click("nav.tabbar a:has-text('Semana')"); await pg.wait_for_url("**/semana"); await pg.wait_for_selector("h1:has-text('Semana')")
+        await shot("24-semana")
+        check("the week tab shows the 7 days and this week's goals", await pg.locator(".daystrip button").count() == 7 and await pg.locator("text=Metas nesta semana").count() == 1)
+        await pg.click("a[href='/semana/revisao'] >> nth=0"); await pg.wait_for_selector("h2:has-text('Revisão da semana')")
+        await pg.click("button:has-text('Começar')")
+        if await pg.locator("h2:has-text('quanto você ainda quer')").count():
+            await pg.click("[aria-label='Quanto ainda quer, de 0 a 10'] button >> nth=8")
+            await pg.click(".choice:has-text('Sim')")
+            await pg.click(".choice:has-text('Esqueci')")
+            await pg.wait_for_selector("text=O que eu entendi")
+            check("a stalled goal gets a visible, correctable hypothesis, one question per screen", "gatilho" in await pg.inner_text(".ask h2"))
+            await shot("25-revisao")
+            await pg.click(".choice:has-text('Faz sentido')")
+        await pg.fill("input[placeholder='Uma frase, se quiser']", "Ancorar no café da manhã funciona")
+        await pg.click("button:has-text('Guardar a revisão')"); await pg.wait_for_selector("text=Revisão guardada")
+        await pg.goto(BASE + "/semana"); check("the review is remembered on the week tab", await pg.locator("text=Revisão feita").count() == 1)
+        await pg.click("nav.tabbar a:has-text('Metas')"); await pg.wait_for_url("**/metas"); await pg.wait_for_selector("h1:has-text('Metas')")
+        await shot("26-metas")
+        mt = await pg.inner_text("main")
+        check("the goals tab opens with the vision, each goal's number and the guard line", "Em 5 anos" in mt and "de 21 km" in mt and "Sem medição" in mt and "linha de guarda" in mt.lower() and await pg.locator("article.goal").count() == 2, mt[:160])
+        check("goal details stay folded until asked for", not await pg.locator("article.goal >> nth=0 >> a:has-text('Editar meta')").is_visible())
+        await pg.click("article.goal >> nth=0 >> button:has-text('Registrar medição')")
+        await pg.fill("article.goal >> nth=0 >> .measure input", "4"); await pg.click("article.goal >> nth=0 >> .measure button:has-text('Salvar')")
+        await pg.wait_for_selector("article.goal >> nth=0 >> .route[data-route='na_rota']")
+        check("a measurement puts the goal on route (first two weeks)", "4" in await pg.inner_text("article.goal >> nth=0 >> .goal-num"))
+        await pg.click("article.goal >> nth=0 >> summary")
+        check("the goal's trail goes vision → year → semester → quarter → month → today", await pg.locator("article.goal >> nth=0 >> ol.trail li").count() == 6)
+        await shot("26-metas")
+        await pg.click("article.goal >> nth=1 >> .milestones button.tick >> nth=0")
+        await pg.wait_for_selector("article.goal >> nth=1 >> .goal-num:has-text('1')")
+        check("a milestone is ticked in place on the goals tab", "1" in await pg.inner_text("article.goal >> nth=1 >> .goal-num"))
+        await pg.click("article.goal >> nth=1 >> summary"); await pg.click("article.goal >> nth=1 >> button:has-text('Estacionar esta meta')")
+        await pg.wait_for_selector("h2:has-text('Estacionadas')")
+        check("a goal can be parked without deleting anything", await pg.locator("article.goal").count() == 1 and await pg.locator("text=Mudar para a área de robótica").count() == 1)
+        check("parking one goal keeps the other goal's reading", "4" in await pg.inner_text("article.goal >> nth=0 >> .goal-num"), await pg.inner_text("article.goal >> nth=0 >> .goal-num"))
+        await shot("26d-estacionada")
+        await pg.click("button:has-text('Retomar esta meta')"); await pg.wait_for_selector("article.goal >> nth=1"); await pg.wait_for_timeout(400)
+        check("a parked goal comes back with one tap", await pg.locator("h2:has-text('Estacionadas')").count() == 0)
+        if not await pg.locator("article.goal >> nth=0 >> a:has-text('Editar meta')").is_visible(): await pg.click("article.goal >> nth=0 >> summary")
+        await pg.click("article.goal >> nth=0 >> a:has-text('Editar meta')"); await pg.wait_for_selector("h2:has-text('ser verdade em 1 ano')")
+        check("a goal can be opened for editing from the goals tab", await pg.input_value("label:has-text('Meta de 1 ano') input") != "")
+        await pg.goto(BASE + "/metas/mensal"); await pg.wait_for_selector(".ask h2")
+        await pg.fill(".ask input", "5"); await pg.click("button:has-text('Continuar')")
+        await pg.wait_for_selector("h2:has-text('já estão prontos')"); await pg.click(".ask .choice >> nth=0"); await shot("26a-mensal-marcos")
+        await pg.click("button:has-text('Continuar')")
+        await pg.wait_for_selector("h2:has-text('na rota')"); await shot("26b-mensal-rota")
+        check("the monthly analysis shows each goal's route", await pg.locator(".ask .route").count() == 2)
+        await pg.click("button:has-text('Continuar')")
+        check("the monthly analysis asks about the vision under its declaration", "Em 5 anos" in await pg.inner_text("blockquote.statement"))
+        await pg.click("[aria-label^='Reconhecimento da visão'] button >> nth=5"); await pg.click("[aria-label='Clareza da direção de 1 a 7'] button >> nth=4"); await pg.click("button:has-text('Guardar a análise')")
+        await pg.wait_for_selector("text=Análise do mês"); await shot("26c-mensal-feita")
+        await pg.goto(BASE + "/metas/visao"); await pg.wait_for_selector("text=Quem é você")
+        check("the vision can be rewritten (starts from the current one)", "10 km" in await pg.input_value("textarea >> nth=0"))
+        await pg.click("nav.tabbar a:has-text('Eu')"); await pg.wait_for_url("**/eu"); await pg.wait_for_selector("text=Minha roda da vida")
+        await shot("27-eu")
+        check("the Eu tab opens with the Life Vision declaration", "Em 5 anos, eu vivo com energia" in await pg.inner_text(".vision-hero .statement"))
+        check("the compensation (water or steps) can be switched in Eu", await pg.locator(".mode button[aria-pressed='true']:has-text('Água')").count() == 1)
+        check("the profile tab shows the hero, level and the wheel", await pg.locator("svg[aria-label^='Sua roda da vida'] path").count() == 24 and await pg.locator("main img[src^='/arte/heroi/']").count() == 1)
+        await pg.click("nav.tabbar a:has-text('Mundo')"); await pg.wait_for_url("**/mundo")
+        frame = pg.frame_locator("iframe.world")
+        await frame.locator("#lifeLv:not([hidden])").wait_for(timeout=60000)
+        in_app = await pg.frames[1].evaluate("() => document.body.classList.contains('in-app') && getComputedStyle(document.querySelector('.top p')).display === 'none'")
+        await pg.frames[1].wait_for_function("() => typeof G !== 'undefined' && G.log && G.log.length > 1", timeout=60000)
+        feed = await pg.frames[1].evaluate("() => G.log.map(e => e.msg).join(' | ')")
+        coins = await pg.frames[1].evaluate("() => G.coins")
+        check("the world shows the real level and pays what real check-ins earned", "vida real avançou" in feed and coins > 60, f"coins {coins}")
+        await pg.wait_for_timeout(1500); await shot("28-mundo")
+        check("the World tab shows the game in the upright app layout", in_app)
+        hj = await pg.request.get(BASE + "/jogo"); hh = await pg.request.get(BASE + "/hoje")
+        check("only the game can be framed, and only by the app itself", hj.headers.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in hj.headers.get("content-security-policy", "") and hh.headers.get("x-frame-options") == "DENY")
+        man = await (await pg.request.get(BASE + "/manifest.webmanifest")).json()
+        sw = await pg.request.get(BASE + "/sw.js")
+        check("installable: manifest upright and standalone, service worker served", man.get("orientation") == "portrait" and man.get("display") == "standalone" and sw.status == 200)
+        # ---------------- a real phone: touch, upright, and turned sideways
+        state = await ctx.storage_state()
+        phone = await b.new_context(**p.devices["iPhone 13"], storage_state=state, timezone_id=early_morning_tz())
+        ph = await phone.new_page(); await ph.goto(BASE + "/mundo")
+        await ph.frame_locator("iframe.world").locator("#lifeLv:not([hidden])").wait_for(timeout=60000)
+        gf = ph.frames[1]
+        touch = await gf.evaluate("() => [document.querySelector('.hint').textContent, getComputedStyle(document.getElementById('cv')).touchAction, document.getElementById('stage').getBoundingClientRect().height, innerHeight]")
+        await ph.wait_for_timeout(1500); await ph.screenshot(path=f"{OUT}/29-mundo-iphone.png")
+        check("on a phone the world fills the upright screen and pans by touch", "toque" in touch[0] and touch[1] == "none" and touch[2] > touch[3] * 0.7, str(touch))
+        side = await b.new_context(viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True, storage_state=state)
+        sp = await side.new_page(); await sp.goto(BASE + "/hoje")
+        check("a phone turned sideways is asked to stand upright", await sp.locator(".rotate").is_visible())
+        await phone.close(); await side.close()
         await pg.goto(BASE + "/jornada"); check("a finished plan opens on today", pg.url.endswith("/hoje"))
 
         r = await pg.request.get(BASE + "/arte/heroi/f-trancas"); check("hero art for signed-in person", r.status == 200)
@@ -198,9 +374,8 @@ async def main():
         onb_hidden = await pg.evaluate("() => document.getElementById('onb')?.hidden")
         check("the game skips its own opening", onb_hidden is True)
         await pg.wait_for_function("() => !document.getElementById('lifeLv')?.hidden", timeout=60000)
-        feed = await pg.evaluate("() => G.log.map(e => e.msg).join(' | ')")
         coins = await pg.evaluate("() => G.coins")
-        check("the world shows the real level and pays what real check-ins earned", "vida real avançou" in feed and coins > 60, f"coins {coins}")
+        check("opened directly, the game keeps the real coins", coins > 60, f"coins {coins}")
         wk = await pg.evaluate("() => [G.week.done, G.week.planned, document.getElementById('done').disabled]")
         check("the week's defence in the game is the real week (not a slider)", wk[0] == 2 and wk[1] >= 3 and wk[2] is True, str(wk))
         await pg.reload(); await pg.wait_for_function("() => typeof G !== 'undefined' && G.log && G.log.length > 0 && !document.getElementById('lifeLv')?.hidden", timeout=60000)
@@ -214,7 +389,7 @@ async def main():
         check("export contains the person's data", data["profile"]["displayName"] == "Guilherme Prates" and len(data["insights"]) >= 1, f"{len(data['insights'])} insights")
         check("every stored insight is a literal quote", all(any(x["evidence"].lower() in a.lower() for a in answers) for x in data["insights"]))
         check("the crisis sentence was never stored as an insight", not any("matar" in x["evidence"].lower() for x in data["insights"]))
-        check("the export includes the plan and the check-ins", len(data["visions"]) == 1 and len(data["goals"]) >= 1 and len(data["checkins"]) == 1 and sum(x["amount"] for x in data["xp"]) > 0)
+        check("the export includes the plan and the check-ins", len(data["visions"]) == 1 and len(data["goals"]) >= 2 and len(data["goalMeasurements"]) >= 2 and len(data["monthlyReviews"]) == 1 and len(data["pulses"]) == 3 and len(data["goalDecisions"]) == 2 and len(data["checkins"]) == 1 and sum(x["amount"] for x in data["xp"]) > 0)
         await pg.fill("input[name=confirm]", "APAGAR"); await pg.click("text=Apagar tudo")
         await pg.wait_for_url("**/?apagado=1"); await shot("15-apagado")
         await pg.goto(BASE + "/entrar"); await pg.fill("input[name=email]", EMAIL); await pg.fill("input[name=password]", PW)
@@ -225,7 +400,8 @@ async def main():
         check("no request leaves the site (no third-party fonts, scripts or trackers)", not external, ", ".join(sorted(external))[:300])
         check("no serious or critical WCAG 2 AA issues on any screen", not a11y, json.dumps(a11y, ensure_ascii=False)[:600])
         # performance on a phone-sized first visit (local server; network cost is the transferred bytes)
-        p2 = await ctx.new_page(); await p2.goto(BASE + "/", wait_until="load")
+        fresh = await b.new_context(viewport={"width": 390, "height": 844})  # a first visit: signed out, nothing cached
+        p2 = await fresh.new_page(); await p2.goto(BASE + "/", wait_until="load")
         perf = await p2.evaluate("""() => { const n = performance.getEntriesByType('navigation')[0];
           const js = performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script').reduce((s, r) => s + (r.transferSize || r.encodedBodySize || 0), 0);
           return { load: Math.round(n.loadEventEnd), js: Math.round(js / 1024) }; }""")

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/auth/session";
 import { DeleteAccount } from "./delete";
 import { signOut } from "@/app/actions";
+import { aiEnabled } from "@/ai/provider";
 
 export const metadata = { title: "Conta · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -9,13 +10,13 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const u = await requireUser();
   return (
-    <main className="shell">
-      <div className="top"><Link className="brand" href="/jornada">LIFE QUEST</Link><Link className="small" href="/jornada">Voltar</Link></div>
+    <main className="shell app">
+      <div className="top"><span className="brand">LIFE QUEST</span><Link className="small" href="/eu">Voltar</Link></div>
       <h1>Sua <em>conta</em></h1>
       <p className="small">{u.email}</p>
       <div className="panel stack">
         <span className="kicker">Seus dados</span>
-        <p className="lead">Nenhuma outra pessoa vê suas respostas, sua roda e o que foi guardado. As respostas da rodada de perguntas passam por um serviço de IA (Anthropic) só para formular a próxima pergunta. Você pode baixar tudo num arquivo.</p>
+        <p className="lead">Nenhuma outra pessoa vê suas respostas, sua roda e o que foi guardado.{aiEnabled() ? " As respostas da rodada de perguntas passam por um serviço de IA (Anthropic) só para formular a próxima pergunta." : " Nenhuma resposta sai deste app: as perguntas são formuladas pelas regras do próprio Life Quest."} Você pode baixar tudo num arquivo.</p>
         <a className="btn ghost" href="/conta/exportar" download>Baixar meus dados (JSON)</a>
       </div>
       <div className="panel stack">

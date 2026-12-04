@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.9"
+    "node": ">=22 <23"
   },
   "scripts": {
     "dev": "next dev",
@@ -17,7 +17,8 @@
     "test:db": "vitest run src/db",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
-    "build:game": "node scripts/build-game.mjs"
+    "build:game": "node scripts/build-game.mjs",
+    "vercel-build": "npm run db:migrate && npm run build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

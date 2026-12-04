@@ -39,3 +39,8 @@ export function provider(): LlmProvider | null {
   const key = process.env.ANTHROPIC_API_KEY;
   return key ? new AnthropicProvider(key) : null;
 }
+
+/** Whether answers leave the app for an AI provider; the privacy copy says so only when it is true. */
+export function aiEnabled(): boolean {
+  return Boolean(process.env.ANTHROPIC_API_KEY);
+}

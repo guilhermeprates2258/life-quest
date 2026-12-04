@@ -218,6 +218,12 @@ export async function exportUserData(db: Db, userId: string) {
     activities: await db.select().from(t.activities).where(mine(t.activities)),
     activityInstances: await db.select().from(t.activityInstances).where(mine(t.activityInstances)),
     checkins: await db.select().from(t.checkins).where(mine(t.checkins)),
+    weeklyReviews: await db.select().from(t.weeklyReviews).where(mine(t.weeklyReviews)),
+    goalMeasurements: await db.select().from(t.goalMeasurements).where(mine(t.goalMeasurements)),
+    monthlyReviews: await db.select().from(t.monthlyReviews).where(mine(t.monthlyReviews)),
+    penalties: await db.select().from(t.penalties).where(mine(t.penalties)),
+    goalDecisions: await db.select().from(t.goalDecisions).where(mine(t.goalDecisions)),
+    pulses: await db.select().from(t.pulses).where(mine(t.pulses)),
     xp: await db.select().from(t.xpLedger).where(mine(t.xpLedger)),
     /* active sign-ins: when they were created and expire (the token itself is never stored) */
     sessions: await db.select({ createdAt: t.sessions.createdAt, expiresAt: t.sessions.expiresAt }).from(t.sessions).where(mine(t.sessions)),

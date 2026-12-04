@@ -49,6 +49,8 @@ export const profiles = pgTable(
     planConfirmedAt: timestamp("plan_confirmed_at", { withTimezone: true }),
     /** total XP already shown in the game: the next visit announces only what was earned since */
     gameXpSeen: integer("game_xp_seen").notNull().default(0),
+    /** how a missed day is compensated the next day: water or steps (the person's choice) */
+    penaltyKind: text("penalty_kind"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -116,7 +118,7 @@ export const discoveryTurns = pgTable(
     answer: text("answer"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("turn_position").on(t.sessionId, t.position), check("turn_cap", sql`${t.position} between 0 and 10`)],
+  (t) => [uniqueIndex("turn_position").on(t.sessionId, t.position), check("turn_cap", sql`${t.position} between 0 and 14`)],
 );
 
 /** Signals extracted by the AI. `evidence` is the person's literal words (≤ 15 words); the code checks it is a
@@ -182,6 +184,20 @@ export const goals = pgTable(
     ifThen: text("if_then"),
     estimatedHours: integer("estimated_hours"),
     deadlineWeeks: smallint("deadline_weeks"),
+    /** measurable: what is counted, in which unit, where it starts and where it must be at the deadline */
+    indicator: text("indicator"),
+    unit: text("unit"),
+    baseline: real("baseline"),
+    target: real("target"),
+    startDate: date("start_date"),
+    /** what must be true at the end of each quarter (written from the last to the first) */
+    quarterNotes: text("quarter_notes").array(),
+    /** "numero": an indicator moves from baseline to target; "marcos": four quarterly milestones, for goals that a
+        number would distort (relationships, character, work that depends on others) */
+    kind: text("kind").notNull().default("numero"),
+    milestonesDone: boolean("milestones_done").array(),
+    /** parked by the person (priorities changed): its activities stop, nothing is deleted, it can be resumed */
+    parkedAt: timestamp("parked_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -190,6 +206,8 @@ export const goals = pgTable(
     check("goal_horizon", sql`${t.horizonYears} in (1,3,5,10)`),
     check("goal_price_decision", sql`${t.priceDecision} in ('pendente','aceito','outra_rota')`),
     check("goal_price_required", sql`${t.horizonYears} <> 1 or ${t.priceText} is not null`),
+    check("goal_kind", sql`${t.kind} in ('numero','marcos')`),
+    check("goal_milestones", sql`${t.kind} <> 'marcos' or (${t.indicator} is null and ${t.startDate} is not null and cardinality(${t.quarterNotes}) = 4 and cardinality(${t.milestonesDone}) = 4)`),
   ],
 );
 
@@ -223,8 +241,17 @@ export const activityInstances = pgTable(
     slot: tstzrange("slot").notNull(),
     status: text("status").notNull().default("scheduled"),
     doneAt: timestamp("done_at", { withTimezone: true }),
+    /** which version was done: the full one or the 2-minute one (both count for consistency) */
+    doneVersion: text("done_version"),
+    /** why it was not done, in the person's choice of words (methodology: "O que mais atrapalhou?") */
+    skipReason: text("skip_reason"),
   },
-  (t) => [index("inst_user").on(t.userId), check("inst_status", sql`${t.status} in ('scheduled','done','skipped','cancelled')`)],
+  (t) => [
+    index("inst_user").on(t.userId),
+    check("inst_status", sql`${t.status} in ('scheduled','done','skipped','cancelled')`),
+    check("inst_version", sql`${t.doneVersion} is null or ${t.doneVersion} in ('completa','minima')`),
+    check("inst_skip_reason", sql`${t.skipReason} is null or ${t.skipReason} in ('nao_sei_como','nao_consigo','tempo_energia','deixei_depois','esqueci','nao_importante','vida_pesada')`),
+  ],
 );
 
 /** Append-only: rows are never updated; they disappear only with the account. */
@@ -249,6 +276,8 @@ export const lifeVisions = pgTable(
     userId: userRef(),
     version: smallint("version").notNull(),
     portrait: text("portrait").notNull(),
+    /** the declaration: one sentence, shown at the top of the Eu tab */
+    statement: text("statement"),
     identities: jsonb("identities").$type<Record<string, string>>().notNull(),
     values: text("values").array().notNull(),
     feared: text("feared"),
@@ -283,3 +312,115 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull(),
   windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
 });
+
+/** The weekly review: what was planned and done, and, when a goal stalled, the short diagnosis and the cause the
+    person agreed with (methodology: "Como o app descobre a causa"). One per person per week. */
+export const weeklyReviews = pgTable(
+  "weekly_reviews",
+  {
+    userId: userRef(),
+    /** local date of the Sunday that starts the week */
+    weekStart: date("week_start").notNull(),
+    planned: smallint("planned").notNull(),
+    done: smallint("done").notNull(),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    want: smallint("want"),
+    ifEasy: boolean("if_easy"),
+    obstacle: text("obstacle"),
+    cause: smallint("cause"),
+    agreed: boolean("agreed"),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.weekStart] }),
+    check("review_want", sql`${t.want} is null or ${t.want} between 0 and 10`),
+    check("review_cause", sql`${t.cause} is null or ${t.cause} between 1 and 8`),
+    check("review_note_len", sql`${t.note} is null or char_length(${t.note}) <= 280`),
+  ],
+);
+
+/** Readings of a goal's indicator over time: how "na rota" is measured. */
+export const goalMeasurements = pgTable(
+  "goal_measurements",
+  {
+    id: id(),
+    userId: userRef(),
+    goalId: uuid("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
+    measuredOn: date("measured_on").notNull(),
+    value: real("value").notNull(),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("measure_goal").on(t.goalId, t.measuredOn), check("measure_note_len", sql`${t.note} is null or char_length(${t.note}) <= 280`)],
+);
+
+/** The monthly analysis: is the vision still recognised, and a sentence about the month. One per month. */
+export const monthlyReviews = pgTable(
+  "monthly_reviews",
+  {
+    userId: userRef(),
+    /** first day of the month, local */
+    month: date("month").notNull(),
+    recognition: smallint("recognition").notNull(),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.month] }), check("monthly_recognition", sql`${t.recognition} between 1 and 7`), check("monthly_note_len", sql`${t.note} is null or char_length(${t.note}) <= 280`)],
+);
+
+/** What the person decided about a goal in an analysis (keep, adjust, park, resume): the record of choices that
+    the validation of the product needs ("did people decide, or just look?"). */
+export const goalDecisions = pgTable(
+  "goal_decisions",
+  {
+    id: id(),
+    userId: userRef(),
+    goalId: uuid("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
+    decidedOn: date("decided_on").notNull(),
+    decision: text("decision").notNull(),
+    route: text("route"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("goal_decisions_user").on(t.userId), check("goal_decision", sql`${t.decision} in ('manter','ajustar','estacionar','retomar')`)],
+);
+
+/** Self-reported outcome, 1–7: how clear the direction of one's life feels. Asked before the first question, after
+    the vision and in each monthly analysis — the product's main outcome measure (not usage). */
+export const pulses = pgTable(
+  "pulses",
+  {
+    id: id(),
+    userId: userRef(),
+    question: text("question").notNull(),
+    moment: text("moment").notNull(),
+    value: smallint("value").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("pulses_user").on(t.userId),
+    check("pulse_question", sql`${t.question} in ('clareza')`),
+    check("pulse_moment", sql`${t.moment} in ('inicio','visao','mensal')`),
+    check("pulse_value", sql`${t.value} between 1 and 7`),
+  ],
+);
+
+/** Compensation for a missed day, due the next day: water (mL) or steps, capped for safety. */
+export const penalties = pgTable(
+  "penalties",
+  {
+    userId: userRef(),
+    /** the local day that had missed activities */
+    day: date("day").notNull(),
+    kind: text("kind").notNull(),
+    missed: smallint("missed").notNull(),
+    amount: integer("amount").notNull(),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.day] }),
+    check("penalty_kind", sql`${t.kind} in ('agua','passos')`),
+    check("penalty_cap", sql`(${t.kind} = 'agua' and ${t.amount} between 0 and 1000) or (${t.kind} = 'passos' and ${t.amount} between 0 and 6000)`),
+  ],
+);

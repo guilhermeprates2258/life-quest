@@ -5,7 +5,6 @@ import type { NextConfig } from "next";
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "X-Frame-Options", value: "DENY" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   /* browsers ignore HSTS over plain http, so local testing is unaffected */
@@ -17,7 +16,12 @@ const config: NextConfig = {
   /* files read at runtime by route handlers must ship with the serverless functions */
   outputFileTracingIncludes: { "/jogo": ["./game-dist/**"], "/arte/heroi/[id]": ["./private-assets/heroes/**"] },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      /* no other site may frame the app; only the game is framed, and only by the app's own World tab */
+      { source: "/((?!jogo).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
+      { source: "/jogo", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
+    ];
   },
 };
 

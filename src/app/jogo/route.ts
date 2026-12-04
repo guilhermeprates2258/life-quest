@@ -46,6 +46,6 @@ export async function GET(req: Request) {
   const lifeJson = JSON.stringify({ ...life, level: levelFor(life.xp) }).replace(/</g, "\\u003c");
   const boot = `<script>window.LQ_LIFE=${lifeJson};try{localStorage.setItem('lq.onboarding.v2',${JSON.stringify(JSON.stringify(profile)).replace(/</g, "\\u003c")})}catch(e){}</script>`;
   /* the prototype page is a body fragment (it was authored for the artifact viewer); give it a full document */
-  const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>${fonts}${boot}</head><body>${page}</body></html>`;
+  const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>${fonts}${boot}</head><body${new URL(req.url).searchParams.get("app") === "1" ? ' class="in-app"' : ""}>${page}</body></html>`;
   return new Response(doc, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-security-policy": gameCsp(doc) } });
 }
