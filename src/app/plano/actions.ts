@@ -24,6 +24,9 @@ export async function saveVision(input: unknown): Promise<Result> {
   const v = validateVision(input);
   if (!v.ok) return { error: v.message, field: v.field };
   await plan.saveVision(db(), u.userId, v.vision);
+  /* outcome measure, optional: clarity right after writing the vision */
+  const clarity = Number((input as { clarity?: unknown } | null)?.clarity);
+  if (Number.isInteger(clarity) && clarity >= 1 && clarity <= 7) await plan.savePulse(db(), u.userId, "visao", clarity);
   revalidatePath("/plano");
   revalidatePath("/metas");
   return undefined;
@@ -83,7 +86,9 @@ export async function confirmWeek(): Promise<Result> {
   const u = await ready();
   const s = await plan.planSnapshot(db(), u.userId);
   if (!s.routine) return { error: "Falta a rotina." };
-  const acts = s.activities.map((a) => ({ ...a, goalId: a.goalId, period: a.period as "manha" | "tarde" | "noite" | "qualquer", difficulty: a.difficulty as "leve" | "moderada" | "exigente", anchor: a.anchor ?? "", minimumVersion: a.minimumVersion ?? "" }));
+  /* a parked goal keeps its activities, unscheduled, until it is resumed */
+  const parked = new Set(s.goals.filter((g) => g.parkedAt).map((g) => g.id));
+  const acts = s.activities.filter((a) => !(a.goalId && parked.has(a.goalId))).map((a) => ({ ...a, goalId: a.goalId, period: a.period as "manha" | "tarde" | "noite" | "qualquer", difficulty: a.difficulty as "leve" | "moderada" | "exigente", anchor: a.anchor ?? "", minimumVersion: a.minimumVersion ?? "" }));
   const week = checkWeek(acts, s.routine, s.guard);
   if (!week.ok) return { error: week.guards.some((g) => !g.protected) ? "Cada área de guarda precisa de pelo menos uma atividade." : "Algumas atividades não cabem. Ajuste duração, período ou dias." };
   const now = new Date();
@@ -190,26 +195,61 @@ export async function measureGoal(goalId: unknown, value: unknown, note?: unknow
   return undefined;
 }
 
-/** The monthly analysis: one reading per measurable goal, then whether the vision still feels like the person's. */
+/** The monthly analysis: a reading per number goal and the milestones that are ready, a decision for every goal
+    out of route (keep, adjust, park), whether the vision still feels like the person's, and how clear the direction
+    feels (the product's outcome measure). */
 export async function saveMonthly(input: unknown): Promise<Result> {
   const u = await ready();
-  const i = (input ?? {}) as { readings?: unknown; recognition?: unknown; note?: unknown };
+  const i = (input ?? {}) as { readings?: unknown; milestones?: unknown; decisions?: unknown; recognition?: unknown; clarity?: unknown; note?: unknown };
   const recognition = Number(i.recognition);
   if (!Number.isInteger(recognition) || recognition < 1 || recognition > 7) return { error: "Responda de 1 a 7.", field: "recognition" };
-  const readings = Array.isArray(i.readings) ? i.readings : [];
-  if (readings.length > 10) return { error: "Leituras demais." };
-  const s = await plan.planSnapshot(db(), u.userId);
-  const date = localDay(new Date(), s.timezone).date;
-  for (const r of readings as { goalId?: unknown; value?: unknown }[]) {
+  const clarity = i.clarity === undefined || i.clarity === null ? null : Number(i.clarity);
+  if (clarity !== null && (!Number.isInteger(clarity) || clarity < 1 || clarity > 7)) return { error: "Responda de 1 a 7.", field: "clarity" };
+  const readings = Array.isArray(i.readings) ? (i.readings as { goalId?: unknown; value?: unknown }[]) : [];
+  const milestones = Array.isArray(i.milestones) ? (i.milestones as { goalId?: unknown; done?: unknown }[]) : [];
+  const decisions = Array.isArray(i.decisions) ? (i.decisions as { goalId?: unknown; decision?: unknown; route?: unknown }[]) : [];
+  if (readings.length > 10 || milestones.length > 10 || decisions.length > 10) return { error: "Itens demais." };
+  for (const r of readings) {
     if (typeof r.goalId !== "string" || !UUID.test(r.goalId)) return { error: "Meta inválida." };
     const v = NUM(r.value);
     if (!Number.isFinite(v) || Math.abs(v) > 1e9) return { error: "Use números nas medições.", field: "value" };
   }
+  for (const m of milestones) if (typeof m.goalId !== "string" || !UUID.test(m.goalId) || !Array.isArray(m.done) || m.done.length !== 4) return { error: "Marcos inválidos." };
+  for (const d of decisions) if (typeof d.goalId !== "string" || !UUID.test(d.goalId) || !["manter", "ajustar", "estacionar"].includes(String(d.decision))) return { error: "Decisão inválida." };
+  const s = await plan.planSnapshot(db(), u.userId);
+  const date = localDay(new Date(), s.timezone).date;
   for (const r of readings as { goalId: string; value: unknown }[]) await plan.addMeasurement(db(), u.userId, r.goalId, NUM(r.value), date, null);
+  for (const m of milestones as { goalId: string; done: unknown[] }[]) for (let k = 0; k < 4; k++) await plan.setMilestone(db(), u.userId, m.goalId, k, m.done[k] === true);
+  for (const d of decisions as { goalId: string; decision: plan.Decision; route?: unknown }[]) await plan.decideGoal(db(), u.userId, d.goalId, d.decision, date, typeof d.route === "string" ? d.route.slice(0, 20) : null);
   const note = typeof i.note === "string" && i.note.trim() ? i.note.trim().slice(0, 280) : null;
   await plan.saveMonthlyReview(db(), u.userId, date.slice(0, 8) + "01", recognition, note);
+  if (clarity !== null) await plan.savePulse(db(), u.userId, "mensal", clarity);
   revalidatePath("/metas");
   revalidatePath("/eu");
+  revalidatePath("/hoje");
+  revalidatePath("/semana");
+  return undefined;
+}
+
+export async function toggleMilestone(goalId: unknown, index: unknown, done: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof goalId !== "string" || !UUID.test(goalId)) return { error: "Meta inválida." };
+  const ok = await plan.setMilestone(db(), u.userId, goalId, Number(index), done === true);
+  if (!ok) return { error: "Marco inválido." };
+  revalidatePath("/metas");
+  return undefined;
+}
+
+/** Park or resume a goal outside the monthly analysis (priorities change between analyses too). */
+export async function parkGoal(goalId: unknown, park: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof goalId !== "string" || !UUID.test(goalId)) return { error: "Meta inválida." };
+  const s = await plan.planSnapshot(db(), u.userId);
+  const ok = await plan.decideGoal(db(), u.userId, goalId, park === true ? "estacionar" : "retomar", localDay(new Date(), s.timezone).date, null);
+  if (!ok) return { error: "Meta inválida." };
+  revalidatePath("/metas");
+  revalidatePath("/hoje");
+  revalidatePath("/semana");
   return undefined;
 }
 

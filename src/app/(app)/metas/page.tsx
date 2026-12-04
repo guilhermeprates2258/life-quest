@@ -6,6 +6,7 @@ import { stalled } from "@/domain/review";
 import { AXES, microByKey } from "@/domain/taxonomy";
 import { RouteChip, Trail, fmtNum } from "@/components/Trail";
 import { MeasureForm } from "./measure";
+import { Milestones, ParkButton } from "./goal-controls";
 import { loopUser } from "../guard";
 
 export const metadata = { title: "Metas · Life Quest" };
@@ -15,7 +16,9 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const { u, s } = await loopUser();
   const o = await goalsOverview(db(), u.userId, s.timezone);
-  const goals = o.goals.filter((g) => g.priceDecision === "aceito");
+  const accepted = o.goals.filter((g) => g.priceDecision === "aceito");
+  const goals = accepted.filter((g) => !g.parked);
+  const parked = accepted.filter((g) => g.parked);
   const v = o.vision;
   const identities = (v?.identities ?? {}) as Record<string, string>;
   const off = goals.filter((g) => g.route && (g.route.route === "fora" || g.route.route === "atencao")).length;
@@ -64,8 +67,13 @@ export default async function Page() {
                 <p className="small">{g.route?.route === "sem_medicao" ? `Ainda sem medição. Hoje deveria estar perto de ${fmtNum(g.route.expected)} ${g.unit}.` : g.route ? `Esperado na última medição: ${fmtNum(g.route.expected)} ${g.unit}.` : ""} Semana: {g.weekDone} de {g.weekPlanned} feitas.</p>
                 <MeasureForm goalId={g.id} unit={g.unit} indicator={g.indicator ?? "Valor"} last={g.current} />
               </>
+            ) : g.milestones ? (
+              <>
+                <p className="goal-num"><b>{g.milestones.filter((x) => x.done).length}</b> <span>de 4 marcos</span></p>
+                <Milestones goalId={g.id} items={g.milestones} today={o.today} />
+              </>
             ) : (
-              <p className="small">Esta meta ainda não tem um número. <Link href={`/metas/${g.id}`}>Torná-la mensurável</Link></p>
+              <p className="small">Esta meta ainda não tem como ser acompanhada. <Link href={`/metas/${g.id}`}>Dar um número ou marcos</Link></p>
             )}
             {stalled(g.weekPlanned, g.weekDone) && <p className="small">Travou nesta semana. <Link href="/semana/revisao">Entender o porquê</Link></p>}
             {g.selfConcordance !== null && g.selfConcordance < 0 && <p className="small">Esta meta parece vir mais de fora do que de você. Quer reescrevê-la?</p>}
@@ -80,11 +88,26 @@ export default async function Page() {
                 {g.ifThen && <><dt>Se-então</dt><dd>{g.ifThen}</dd></>}
                 {g.readings.length > 0 && <><dt>Medições</dt><dd>{g.readings.slice(-4).map((r) => `${fmtNum(r.value)} em ${r.date.slice(8, 10)}/${r.date.slice(5, 7)}`).join(" · ")}</dd></>}
               </dl>
-              <Link className="linkbtn" href={`/metas/${g.id}`}>Editar meta</Link>
+              <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
+                <Link className="linkbtn" href={`/metas/${g.id}`}>Editar meta</Link>
+                <ParkButton goalId={g.id} parked={false} />
+              </div>
             </details>
           </article>
         );
       })}
+
+      {parked.length > 0 && (
+        <section className="stack" style={{ gap: 6 }} aria-labelledby="estacionadas">
+          <h2 className="period" id="estacionadas">Estacionadas</h2>
+          <p className="small">Sem atividades e sem cobrança. Nada foi apagado: retome quando fizer sentido.</p>
+          <div className="rows">
+            {parked.map((g) => (
+              <div key={g.id} className="rowline"><span>{g.title}</span><ParkButton goalId={g.id} parked /></div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="stack" style={{ gap: 6 }} aria-labelledby="guarda">
         <h2 className="period" id="guarda">Linha de guarda</h2>

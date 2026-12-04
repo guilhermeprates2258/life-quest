@@ -18,5 +18,6 @@ export function goalInit(g: typeof goals.$inferSelect) {
     target: g.target,
     startDate: g.startDate,
     quarterNotes: g.quarterNotes ?? [],
+    kind: g.kind,
   };
 }

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db/client";
 import * as repo from "@/db/repo";
+import * as plan from "@/db/plan-repo";
 import { dummyHash, hashPassword, validatePassword, verifyPassword } from "@/auth/password";
 import { EMAIL_RE, normalizeEmail } from "@/auth/tokens";
 import { signinBlocked, signinSucceeded, signupBlocked } from "@/auth/limits";
@@ -134,6 +135,8 @@ export interface DiscoveryView {
   done: boolean;
   /** the clinical route is open: help is shown and nothing else is asked until the person chooses to continue */
   paused?: boolean;
+  /** before the first answer: how clear the direction feels today (the outcome baseline) */
+  askPulse?: boolean;
 }
 
 const PAUSED: DiscoveryView = { position: -1, question: "", counter: { step: 0, total: QUESTION_COUNT }, followUp: false, quotes: [], safety: "crise", done: false, paused: true };
@@ -165,7 +168,17 @@ export async function discoveryState(): Promise<DiscoveryView> {
     turns = await repo.listTurns(db(), u.userId, s.id);
   }
   const open = turns[turns.length - 1]!;
-  return { position: open.position, question: open.question, counter: { step: new Set(turns.map((t) => t.step)).size, total: QUESTION_COUNT }, followUp: open.followUp, quotes: [], safety: "ok", done: false };
+  const askPulse = open.position === 0 && !(await plan.hasPulse(db(), u.userId, "inicio"));
+  return { position: open.position, question: open.question, counter: { step: new Set(turns.map((t) => t.step)).size, total: QUESTION_COUNT }, followUp: open.followUp, quotes: [], safety: "ok", done: false, askPulse };
+}
+
+/** The outcome baseline, once, before the first question. Skippable: it is a measure, not a gate. */
+export async function answerStartPulse(value: unknown): Promise<{ error?: string }> {
+  const u = await requireUser();
+  const v = Number(value);
+  if (!Number.isInteger(v) || v < 1 || v > 7) return { error: "Escolha de 1 a 7." };
+  if (!(await plan.hasPulse(db(), u.userId, "inicio"))) await plan.savePulse(db(), u.userId, "inicio", v);
+  return {};
 }
 
 export async function answerDiscovery(position: unknown, answer: unknown): Promise<DiscoveryView | { error: string }> {

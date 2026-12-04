@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, cascade, currentCheckpoints, expectedOn, monthlyDue, routeStatus } from "./cascade";
-import { PENALTY, penaltyFor, penaltyText } from "./review";
+import { addMonths, cascade, currentCheckpoints, expectedOn, milestoneRoute, monthlyDue, routeStatus } from "./cascade";
+import { PENALTY, isReturn, penaltyFor, penaltyText } from "./review";
 
 const run = { baseline: 3, target: 21, startDate: "2026-01-15" };
 
@@ -55,6 +55,19 @@ describe("route status", () => {
   });
 });
 
+describe("milestone goals (for what a number would distort)", () => {
+  const start = "2026-01-15";
+  it("has nothing due before the first quarter ends", () => {
+    expect(milestoneRoute(start, [false, false, false, false], "2026-04-10")).toMatchObject({ route: "na_rota", due: 0, progress: 0 });
+  });
+  it("is on route with every due milestone done, attention with one missing, off route beyond", () => {
+    expect(milestoneRoute(start, [true, false, false, false], "2026-04-20").route).toBe("na_rota");
+    expect(milestoneRoute(start, [false, false, false, false], "2026-04-20").route).toBe("atencao");
+    expect(milestoneRoute(start, [true, false, false, false], "2026-10-20")).toMatchObject({ route: "fora", due: 3, done: 1 });
+    expect(milestoneRoute(start, [true, true, true, true], "2027-02-01")).toMatchObject({ route: "na_rota", progress: 1 });
+  });
+});
+
 describe("compensation for a missed day (water or steps)", () => {
   it("charges per undone activity with a safe ceiling", () => {
     expect(penaltyFor(1, "agua", false)).toBe(250);
@@ -65,6 +78,11 @@ describe("compensation for a missed day (water or steps)", () => {
   it("never charges on a heavy day or a complete day", () => {
     expect(penaltyFor(3, "agua", true)).toBe(0);
     expect(penaltyFor(0, "passos", false)).toBe(0);
+  });
+  it("is for a slip, never for coming back after two or more silent days", () => {
+    expect(isReturn("2026-11-24", "2026-11-25")).toBe(false); // active the day before: a slip
+    expect(isReturn("2026-11-25", "2026-11-25")).toBe(false);
+    expect(isReturn("2026-11-23", "2026-11-25")).toBe(true); // two silent days: a return
   });
   it("names the amount in plain words", () => {
     expect(penaltyText("agua", 500)).toMatch(/500 mL/);

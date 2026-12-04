@@ -256,6 +256,10 @@ d("plan and check-in", () => {
     await db.update(schema.profiles).set({ planConfirmedAt: new Date("2026-11-20T12:00:00Z") }).where(eq(schema.profiles.userId, a));
     expect(await plan.yesterdayPenalty(db, a, TZ, now)).toBeNull(); // no kind chosen yet
     await plan.savePenaltyKind(db, a, "agua");
+    /* nothing registered since the 20th: yesterday is part of an absence, the return is welcomed, never billed */
+    expect(await plan.yesterdayPenalty(db, a, TZ, now)).toEqual({ welcome: true });
+    /* active the day before yesterday: yesterday is a slip */
+    await db.update(schema.profiles).set({ planConfirmedAt: new Date("2026-11-24T15:00:00Z") }).where(eq(schema.profiles.userId, a));
     expect(await plan.yesterdayPenalty(db, a, TZ, now)).toMatchObject({ day: "2026-11-25", missed: 3, amount: 750, done: false });
     const ids = (await db.select({ id: schema.activityInstances.id }).from(schema.activityInstances).where(eq(schema.activityInstances.userId, a))).map((r) => r.id);
     await plan.completeInstance(db, a, ids[0]!, "completa", TZ, now);
@@ -269,5 +273,48 @@ d("plan and check-in", () => {
     await pgFails(db.insert(schema.penalties).values({ userId: a, day: "2026-11-24", kind: "agua", missed: 9, amount: 5000 }));
     const e = await repo.exportUserData(db, a);
     expect(Object.keys(e)).toEqual(expect.arrayContaining(["goalMeasurements", "monthlyReviews", "penalties", "weeklyReviews"]));
+  });
+
+  it("milestone goals, decisions and parking: ticked in place, a parked goal stops its future activities and comes back", async () => {
+    const a = await user();
+    const b = await user("b@x.com");
+    await plan.saveFocusGuard(db, a, ["saude_fisica:exercicios"], ["esfera_intima:familiar"]);
+    const draft = { microKey: "saude_fisica:exercicios", title: "Ser presente", definitionOfDone: "Eles me sentem presente", motives: { external: 1, introjected: 2, identified: 7, intrinsic: 6 }, priceText: "menos noites", pressuredAxes: [], priceDecision: "aceito" as const, obstacle: "cansaço", ifThen: "Se eu chegar cansado, então eu ando 2 minutos", estimatedHours: 60, deadlineWeeks: 52, kind: "marcos" as const, indicator: null, unit: null, baseline: null, target: null, quarterNotes: ["um", "dois", "três", "quatro"] };
+    await plan.saveGoal(db, a, draft as never, 5, "2026-01-15");
+    const [g] = await db.select().from(schema.goals).where(eq(schema.goals.userId, a));
+    expect(g).toMatchObject({ kind: "marcos", milestonesDone: [false, false, false, false] });
+    expect(await plan.setMilestone(db, a, g!.id, 1, true)).toBe(true);
+    expect(await plan.setMilestone(db, b, g!.id, 0, true)).toBe(false);
+    await plan.saveGoal(db, a, { ...draft, title: "Ser presente com a família" } as never, 5, "2026-06-01");
+    let o = await plan.goalsOverview(db, a, TZ, new Date("2026-04-20T15:00:00Z"));
+    expect(o.goals[0]!.milestones!.map((x) => x.done)).toEqual([false, true, false, false]); // rewriting keeps what was ticked
+    expect(o.goals[0]!.route?.route).toBe("na_rota");
+    /* a milestone goal without its four milestones is refused by the database */
+    await pgFails(db.insert(schema.goals).values({ userId: a, horizonYears: 1, microKey: "saude_fisica:alimentacao", title: "x", priceText: "y", priceDecision: "aceito", kind: "marcos", startDate: "2026-01-15", quarterNotes: ["a"], milestonesDone: [false] }));
+    /* park: future activities stop, history stays, decision recorded; another person cannot decide */
+    const act = await activity(a, g!.id);
+    await plan.confirmPlan(db, a, [{ activityId: act.id, start: new Date(Date.now() + 86_400_000), end: new Date(Date.now() + 86_400_000 + 1_800_000) }]);
+    expect(await plan.decideGoal(db, b, g!.id, "estacionar", "2026-04-20", "fora")).toBe(false);
+    expect(await plan.decideGoal(db, a, g!.id, "estacionar", "2026-04-20", "fora")).toBe(true);
+    const inst = await db.select().from(schema.activityInstances).where(eq(schema.activityInstances.userId, a));
+    expect(inst.every((i) => i.status === "cancelled")).toBe(true);
+    o = await plan.goalsOverview(db, a, TZ, new Date("2026-04-20T15:00:00Z"));
+    expect(o.goals[0]).toMatchObject({ parked: true, route: null });
+    await plan.decideGoal(db, a, g!.id, "retomar", "2026-04-21", null);
+    expect((await plan.goalsOverview(db, a, TZ)).goals[0]!.parked).toBe(false);
+    expect((await db.select().from(schema.goalDecisions).where(eq(schema.goalDecisions.userId, a))).map((d) => d.decision)).toEqual(["estacionar", "retomar"]);
+    await pgFails(db.insert(schema.goalDecisions).values({ userId: b, goalId: g!.id, decidedOn: "2026-04-20", decision: "manter" }));
+  });
+
+  it("clarity pulses: 1 to 7, kept per moment, exported", async () => {
+    const a = await user();
+    expect(await plan.hasPulse(db, a, "inicio")).toBe(false);
+    await plan.savePulse(db, a, "inicio", 3);
+    await plan.savePulse(db, a, "visao", 5);
+    expect(await plan.hasPulse(db, a, "inicio")).toBe(true);
+    await pgFails(db.insert(schema.pulses).values({ userId: a, question: "clareza", moment: "inicio", value: 9 }));
+    const e = await repo.exportUserData(db, a);
+    expect((e.pulses as { value: number }[]).map((p) => p.value)).toEqual([3, 5]);
+    expect(Object.keys(e)).toContain("goalDecisions");
   });
 });

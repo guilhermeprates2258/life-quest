@@ -77,6 +77,15 @@ export function routeStatus(g: Measurable, last: { value: number; date: string }
   return { route: ratio >= 0.9 ? "na_rota" : ratio >= 0.7 ? "atencao" : "fora", expected, progress };
 }
 
+/** A milestone goal: by each quarter's end its milestone should be true. On route when every milestone due by now is
+    done; attention when one is missing; off route beyond that. Before the first quarter ends there is nothing due. */
+export function milestoneRoute(startDate: string, done: readonly boolean[], date: string): { route: Route; due: number; done: number; progress: number } {
+  const due = cascade({ baseline: 0, target: 4, startDate }).quarters.filter((q) => q.date <= date).length;
+  const n = done.filter(Boolean).length;
+  const route: Route = n >= due ? "na_rota" : n === due - 1 ? "atencao" : "fora";
+  return { route, due, done: n, progress: n / 4 };
+}
+
 /** The monthly analysis is due a month after the year starts and every month after the last one. */
 export function monthlyDue(startDate: string, lastMonthly: string | null, today: string): boolean {
   const from = lastMonthly ?? startDate;

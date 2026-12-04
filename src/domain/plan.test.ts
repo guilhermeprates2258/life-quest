@@ -106,6 +106,14 @@ describe("1-year goals with a price", () => {
     expect(validateGoal({ ...goal, ifThen: "Vou tentar mais" }, [goal.microKey])).toMatchObject({ ok: false, field: "ifThen" });
     expect(validateGoal(goal, ["esfera_intima:familiar"])).toMatchObject({ ok: false, field: "microKey" });
   });
+  it("a goal a number would distort is followed by four quarterly milestones instead", () => {
+    const marcos = { ...goal, kind: "marcos", indicator: "", unit: "", baseline: "", target: "", quarterNotes: ["Jantar sem celular combinado", "Passeio mensal marcado", "Conversa franca feita", "Eles me sentem presente"] };
+    const r = validateGoal(marcos, [goal.microKey]);
+    expect(r.ok && r.goal).toMatchObject({ kind: "marcos", indicator: null, baseline: null });
+    expect(validateGoal({ ...marcos, quarterNotes: ["a", "", "", ""] }, [goal.microKey])).toMatchObject({ ok: false, field: "quarterNotes" });
+    expect(goalsReady(["a"], [{ microKey: "a", priceDecision: "aceito", indicator: null, kind: "marcos" }])).toBe(true);
+    expect(goalsReady(["a"], [{ microKey: "a", priceDecision: "aceito", indicator: null, kind: "numero" }])).toBe(false);
+  });
   it("every 1-year goal is measurable: an indicator, a unit, today's value and a different target", () => {
     const r = validateGoal(goal, [goal.microKey]);
     expect(r.ok && r.goal).toMatchObject({ baseline: 3, target: 21.1, unit: "km" });

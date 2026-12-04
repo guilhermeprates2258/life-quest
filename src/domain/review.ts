@@ -111,6 +111,15 @@ export function penaltyFor(missed: number, kind: PenaltyKind, heavyDay: boolean)
   return Math.min(p.max, missed * p.per);
 }
 
+/** Compensation is for a slip, never for coming back. When nothing was registered for two days or more (the last
+    check-in, or the plan's start, is older than the day before yesterday), yesterday is part of an absence: the
+    person is welcomed back without a bill (the comeback bonus pays the return; Milkman et al. 2021). */
+export function isReturn(lastActiveDay: string, yesterday: string): boolean {
+  const before = new Date(yesterday + "T12:00:00Z");
+  before.setUTCDate(before.getUTCDate() - 1);
+  return lastActiveDay < before.toISOString().slice(0, 10);
+}
+
 export function penaltyText(kind: PenaltyKind, amount: number): string {
   if (kind === "agua") return `beber +${amount >= 1000 ? `${(amount / 1000).toFixed(amount % 1000 ? 2 : 0).replace(".", ",")} L` : `${amount} mL`} de água além do seu normal`;
   return `caminhar +${amount.toLocaleString("pt-BR")} passos além do seu normal`;

@@ -156,12 +156,15 @@ export interface GoalDraft {
   ifThen: string;
   estimatedHours: number;
   deadlineWeeks: number;
-  indicator: string;
-  unit: string;
-  baseline: number;
-  target: number;
+  /** "numero" moves an indicator; "marcos" is followed by four quarterly milestones */
+  kind: GoalKind;
+  indicator: string | null;
+  unit: string | null;
+  baseline: number | null;
+  target: number | null;
   quarterNotes: string[];
 }
+export type GoalKind = "numero" | "marcos";
 
 export function validateGoal(input: unknown, focusKeys: readonly string[]): Check<{ goal: GoalDraft; selfConcordance: number }> {
   const d = (input ?? {}) as Record<string, unknown>;
@@ -183,6 +186,14 @@ export function validateGoal(input: unknown, focusKeys: readonly string[]): Chec
   const estimatedHours = Number(d.estimatedHours), deadlineWeeks = d.deadlineWeeks === undefined ? 52 : Number(d.deadlineWeeks);
   if (!Number.isFinite(estimatedHours) || estimatedHours < 1 || estimatedHours > 2000) return fail("estimatedHours", "Estime as horas totais (1 a 2000).");
   if (!Number.isInteger(deadlineWeeks) || deadlineWeeks < 4 || deadlineWeeks > 52) return fail("deadlineWeeks", "Uma meta de 1 ano tem prazo de 4 a 52 semanas.");
+  const quarterNotes = Array.isArray(d.quarterNotes) ? d.quarterNotes.slice(0, 4).map((x) => clean(x).slice(0, 120)) : [];
+  const base = { microKey, title, definitionOfDone, motives, priceText, pressuredAxes: pressuredAxes as AxisKey[], priceDecision, obstacle, ifThen, estimatedHours: Math.round(estimatedHours), deadlineWeeks };
+  /* milestones: for what a number would distort (being present, a character trait, work that depends on others),
+     the year is followed by four things that must be true at the end of each quarter */
+  if (d.kind === "marcos") {
+    if (quarterNotes.length !== 4 || quarterNotes.some((n) => n.length < 3)) return fail("quarterNotes", "Escreva os quatro marcos: o que vai estar pronto ao fim de cada trimestre.");
+    return { ok: true, goal: { ...base, kind: "marcos", indicator: null, unit: null, baseline: null, target: null, quarterNotes }, selfConcordance: selfConcordance(motives) };
+  }
   /* measurable: a number that moves from today's value to the target, so every level of the cascade has a number */
   const indicator = clean(d.indicator), unit = clean(d.unit);
   if (indicator.length < 3 || indicator.length > 60) return fail("indicator", "O que você vai medir? Ex.: km corridos sem parar, projetos publicados, reais guardados.");
@@ -192,10 +203,9 @@ export function validateGoal(input: unknown, focusKeys: readonly string[]): Chec
   if (!Number.isFinite(baseline) || Math.abs(baseline) > 1e9) return fail("baseline", "Quanto é hoje? Use um número (pode ser 0).");
   if (!Number.isFinite(target) || Math.abs(target) > 1e9) return fail("target", "Quanto quer em 1 ano? Use um número.");
   if (target === baseline) return fail("target", "O alvo precisa ser diferente de hoje; senão não há caminho a medir.");
-  const quarterNotes = Array.isArray(d.quarterNotes) ? d.quarterNotes.slice(0, 4).map((x) => clean(x).slice(0, 120)) : [];
   return {
     ok: true,
-    goal: { microKey, title, definitionOfDone, motives, priceText, pressuredAxes: pressuredAxes as AxisKey[], priceDecision, obstacle, ifThen, estimatedHours: Math.round(estimatedHours), deadlineWeeks, indicator, unit, baseline, target, quarterNotes },
+    goal: { ...base, kind: "numero", indicator, unit, baseline, target, quarterNotes },
     selfConcordance: selfConcordance(motives),
   };
 }
@@ -209,9 +219,10 @@ export function goalViability(r: Routine, goalCount: number, guardCount: number,
 }
 
 /** The plan is generated only after every focus area has a goal whose price was accepted. */
-export function goalsReady(focusKeys: readonly string[], goals: readonly { microKey: string | null; priceDecision: string; indicator?: string | null }[]): boolean {
-  /* every focus area needs an accepted, measurable goal (goals saved before measurability existed must be completed) */
-  return focusKeys.length > 0 && focusKeys.every((k) => goals.some((g) => g.microKey === k && g.priceDecision === "aceito" && g.indicator !== null && g.indicator !== ""));
+export function goalsReady(focusKeys: readonly string[], goals: readonly { microKey: string | null; priceDecision: string; indicator?: string | null; kind?: string }[]): boolean {
+  /* every focus area needs an accepted goal that can be followed: a number or four milestones (goals saved before
+     either existed must be completed); a parked goal still holds its area */
+  return focusKeys.length > 0 && focusKeys.every((k) => goals.some((g) => g.microKey === k && g.priceDecision === "aceito" && (g.kind === "marcos" || (g.indicator !== null && g.indicator !== ""))));
 }
 
 /* ------------------------------------------------------------------ Weekly plan */
@@ -329,7 +340,7 @@ export const PLAN_STEPS = [
 ] as const;
 export type PlanStep = (typeof PLAN_STEPS)[number]["key"] | "pronto";
 
-export function planStep(s: { vision: unknown; focus: readonly string[]; guard: readonly string[]; routine: unknown; goals: readonly { microKey: string | null; priceDecision: string; indicator?: string | null }[]; planConfirmedAt: unknown; penaltyKind?: string | null }): PlanStep {
+export function planStep(s: { vision: unknown; focus: readonly string[]; guard: readonly string[]; routine: unknown; goals: readonly { microKey: string | null; priceDecision: string; indicator?: string | null; kind?: string }[]; planConfirmedAt: unknown; penaltyKind?: string | null }): PlanStep {
   if (!s.vision) return "visao";
   if (!s.focus.length || !s.guard.length) return "foco";
   if (!s.routine) return "rotina";

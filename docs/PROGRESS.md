@@ -24,6 +24,18 @@ python3 e2e/onboarding.py && python3 e2e/personas.py   # need the server above r
 
 Without `ANTHROPIC_API_KEY` the Discovery runs on the deterministic rules (questions from the code, signals from literal quotes). With it, the model proposes and the code validates.
 
+## 2026-12-03 — Product evolution, step 1 (diagnosis + safe changes)
+
+Asked: act as product director; diagnose, decide, implement low/medium-risk improvements, test, document; preserve
+what works; never confuse a good idea with a proven improvement. See `docs/product/DECISIONS.md` (D1–D5).
+
+- Compensation no longer bills a return after an absence (welcome-back card instead).
+- Goals: a number **or** four quarterly milestones; milestones ticked on Metas and in the monthly analysis.
+- Monthly analysis ends in a decision per off-route goal (keep / adjust / park); parked goals stop scheduling and can be resumed.
+- Clarity pulse (1–7) before Discovery, after the vision and monthly: the outcome measure for validation.
+- Honest copy on the readiness screen.
+- Migration `0008` (additive). Checks: 138 unit/DB, 69/69 browser, 11/11 personas.
+
 ## 2026-12-02 21:42 — Life Vision, measurable cascade, monthly analysis, compensation
 
 Asked: goals were vague ("dormir 7 horas" as a 1-year goal); help people discover their Life Vision, break it into measurable annual/semester/quarter/month/daily goals with a clear trace, monthly and weekly checks of the route, the vision statement visible in Eu, a water/steps penalty, and a deeper initial analysis. Answers: the person chooses water or steps; 5-year vision; analysis up to 15 min.

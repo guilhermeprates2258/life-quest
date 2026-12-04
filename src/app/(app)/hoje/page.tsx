@@ -71,7 +71,13 @@ export default async function Page() {
         </div>
       )}
 
-      {penalty && !paused && isPenaltyKind(penalty.kind) && <PenaltyCard day={penalty.day} missed={penalty.missed} done={penalty.done} text={penaltyText(penalty.kind, penalty.amount)} />}
+      {penalty && !paused && penalty.welcome && (
+        <div className="penalty" data-done role="status">
+          <span className="ic" aria-hidden="true">↺</span>
+          <div><b>Bom te ver de volta</b><p>Sem compensação pelos dias fora. Comece pelo menor passo de hoje: a versão de 2 minutos conta.</p></div>
+        </div>
+      )}
+      {penalty && !paused && !penalty.welcome && isPenaltyKind(penalty.kind) && <PenaltyCard day={penalty.day} missed={penalty.missed} done={penalty.done} text={penaltyText(penalty.kind, penalty.amount)} />}
 
       {paused && (
         <div className="help" role="status">

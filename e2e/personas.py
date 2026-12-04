@@ -27,7 +27,7 @@ async def hero_and_wheel_by_keyboard(pg):
     await pg.wait_for_function("() => document.querySelector('b.small')?.textContent.startsWith('24 de 24')", timeout=10000)
     await pg.click("button:has-text('Continuar')"); await pg.wait_for_selector("text=mais importam")
     await pg.click("button:has-text('Nenhuma se destaca')"); await pg.wait_for_selector("text=Qual frase")
-    await pg.click("button.area >> nth=0"); await pg.wait_for_selector("p.question")
+    await pg.click("button.area >> nth=0"); await pg.wait_for_selector("text=Antes das perguntas")
 
 async def main():
     async with async_playwright() as p:
@@ -53,6 +53,9 @@ async def main():
         await pg.fill("input[name=name]", "Bruno"); await pg.click("button:has-text('Continuar')")
         await hero_and_wheel_by_keyboard(pg)
         check("Bruno: the whole wheel can be filled with the keyboard only", True)
+        await pg.wait_for_selector("text=Antes das perguntas")
+        await pg.click("button:has-text('Pular')"); await pg.wait_for_selector("p.question")
+        check("Bruno: the clarity question can be skipped", True)
         q = []
         for _ in range(3):
             q.append(await pg.inner_text("p.question"))

@@ -192,6 +192,12 @@ export const goals = pgTable(
     startDate: date("start_date"),
     /** what must be true at the end of each quarter (written from the last to the first) */
     quarterNotes: text("quarter_notes").array(),
+    /** "numero": an indicator moves from baseline to target; "marcos": four quarterly milestones, for goals that a
+        number would distort (relationships, character, work that depends on others) */
+    kind: text("kind").notNull().default("numero"),
+    milestonesDone: boolean("milestones_done").array(),
+    /** parked by the person (priorities changed): its activities stop, nothing is deleted, it can be resumed */
+    parkedAt: timestamp("parked_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -200,6 +206,8 @@ export const goals = pgTable(
     check("goal_horizon", sql`${t.horizonYears} in (1,3,5,10)`),
     check("goal_price_decision", sql`${t.priceDecision} in ('pendente','aceito','outra_rota')`),
     check("goal_price_required", sql`${t.horizonYears} <> 1 or ${t.priceText} is not null`),
+    check("goal_kind", sql`${t.kind} in ('numero','marcos')`),
+    check("goal_milestones", sql`${t.kind} <> 'marcos' or (${t.indicator} is null and ${t.startDate} is not null and cardinality(${t.quarterNotes}) = 4 and cardinality(${t.milestonesDone}) = 4)`),
   ],
 );
 
@@ -359,6 +367,42 @@ export const monthlyReviews = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.month] }), check("monthly_recognition", sql`${t.recognition} between 1 and 7`), check("monthly_note_len", sql`${t.note} is null or char_length(${t.note}) <= 280`)],
+);
+
+/** What the person decided about a goal in an analysis (keep, adjust, park, resume): the record of choices that
+    the validation of the product needs ("did people decide, or just look?"). */
+export const goalDecisions = pgTable(
+  "goal_decisions",
+  {
+    id: id(),
+    userId: userRef(),
+    goalId: uuid("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
+    decidedOn: date("decided_on").notNull(),
+    decision: text("decision").notNull(),
+    route: text("route"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("goal_decisions_user").on(t.userId), check("goal_decision", sql`${t.decision} in ('manter','ajustar','estacionar','retomar')`)],
+);
+
+/** Self-reported outcome, 1–7: how clear the direction of one's life feels. Asked before the first question, after
+    the vision and in each monthly analysis — the product's main outcome measure (not usage). */
+export const pulses = pgTable(
+  "pulses",
+  {
+    id: id(),
+    userId: userRef(),
+    question: text("question").notNull(),
+    moment: text("moment").notNull(),
+    value: smallint("value").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("pulses_user").on(t.userId),
+    check("pulse_question", sql`${t.question} in ('clareza')`),
+    check("pulse_moment", sql`${t.moment} in ('inicio','visao','mensal')`),
+    check("pulse_value", sql`${t.value} between 1 and 7`),
+  ],
 );
 
 /** Compensation for a missed day, due the next day: water (mL) or steps, capped for safety. */

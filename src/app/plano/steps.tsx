@@ -10,6 +10,7 @@ import { AXES, AXIS_KEYS, MICROS, microByKey, type AxisKey } from "@/domain/taxo
 import { IDENTITY_PREFIX, WEEKDAYS, goalViability, microLabel, sentenceCount } from "@/domain/plan";
 import { PENALTY, type PenaltyKind } from "@/domain/review";
 import { Quarters, Trail } from "@/components/Trail";
+import { cascade } from "@/domain/cascade";
 import { capacity, fromMin, type Routine } from "@/domain/capacity";
 import { selfConcordance } from "@/domain/motivation";
 import { MAX_FOCUS, MAX_GUARD } from "@/domain/wheel";
@@ -75,6 +76,7 @@ export function VisionStep({ seed, quotes, identities, statement: initialStateme
   const [statement, setStatement] = useState(initialStatement ?? "");
   const [recognition, setRecognition] = useState(0);
   const [plausibility, setPlausibility] = useState(0);
+  const [clarity, setClarity] = useState(0);
   const { pending, err, run } = useAction();
   const n = sentenceCount(portrait);
   const bad = (f: string) => err?.field === f || err?.field?.startsWith(f + ".");
@@ -83,7 +85,7 @@ export function VisionStep({ seed, quotes, identities, statement: initialStateme
   const save = () =>
     run(
       async () => {
-        const r = await P.saveVision({ statement, portrait, identities: ids, values, feared, recognition, plausibility });
+        const r = await P.saveVision({ statement, portrait, identities: ids, values, feared, recognition, plausibility, clarity: clarity || undefined });
         if (r?.field) setStage(VISION_FIELD_STAGE[r.field.split(".")[0]!] ?? stage);
         return r;
       },
@@ -148,6 +150,8 @@ export function VisionStep({ seed, quotes, identities, statement: initialStateme
           <span className="label">O quanto você acredita que é possível em 5 anos?</span>
           <Scale7 value={plausibility} onPick={setPlausibility} label="Plausibilidade de 1 a 7" low="nada" high="totalmente" />
           {recognition > 0 && recognition < 5 && <p className="small">Abaixo de 5: volte e reescreva só o trecho que soa estranho.</p>}
+          <span className="label">E agora, quão clara está a direção da sua vida? <span className="small">(opcional)</span></span>
+          <Scale7 value={clarity} onPick={setClarity} label="Clareza da direção de 1 a 7" low="nada clara" high="muito clara" />
         </div>
       )}
       <Err err={err} />
@@ -264,7 +268,7 @@ export function RoutineStep({ initial }: { initial: Routine | null }) {
 }
 
 /* ---------------------------------------------------------------- 4. measurable 1-year goal, traced to the vision */
-type GoalInit = { title: string; definitionOfDone: string; priceText: string; pressuredAxes: string[]; priceDecision: string; motives: number[] | null; obstacle: string; ifThen: string; estimatedHours: number; indicator: string; unit: string; baseline: number | null; target: number | null; startDate: string | null; quarterNotes: string[] };
+type GoalInit = { title: string; definitionOfDone: string; priceText: string; pressuredAxes: string[]; priceDecision: string; motives: number[] | null; obstacle: string; ifThen: string; estimatedHours: number; indicator: string; unit: string; baseline: number | null; target: number | null; startDate: string | null; quarterNotes: string[]; kind: string };
 
 const MOTIVES = [
   ["external", "Porque alguém quer ou cobra de mim"],
@@ -274,6 +278,13 @@ const MOTIVES = [
 ] as const;
 
 /** Examples that show the shape of a good goal: an outcome in a year, with a number that moves. */
+/** For what a number would distort: four milestones, one per quarter (from the last to the first). */
+const MILESTONE_EXAMPLES: Record<AxisKey, { title: string; notes: [string, string, string, string] }> = {
+  SAUDE: { title: "Dormir bem sem depender de remédio", notes: ["Rotina de sono escrita e testada por 2 semanas", "Celular fora do quarto todas as noites", "Consulta de acompanhamento feita", "Acordo descansado na maioria dos dias"] },
+  RELACOES: { title: "Ser presente com a minha família", notes: ["Combinado o jantar sem celular com todos", "Um passeio só nosso por mês, já marcado", "Conversa franca sobre como estamos", "Eles dizem que me sentem presente"] },
+  PESSOAL: { title: "Voltar a tocar violão para mim", notes: ["Violão regulado e num lugar à vista", "Três músicas inteiras sem parar", "Tocar para alguém pela primeira vez", "Tocar virou parte da semana"] },
+  PROFISSIONAL: { title: "Mudar para a área de robótica", notes: ["Mapa de 10 empresas e conversas com 3 pessoas da área", "Um projeto pequeno publicado", "Cinco candidaturas com portfólio", "Proposta ou estágio na área"] },
+};
 const GOAL_EXAMPLES: Record<AxisKey, { title: string; indicator: string; unit: string; baseline: string; target: string }[]> = {
   SAUDE: [
     { title: "Correr uma meia maratona (21 km)", indicator: "km corridos sem parar", unit: "km", baseline: "3", target: "21" },
@@ -293,13 +304,14 @@ const GOAL_EXAMPLES: Record<AxisKey, { title: string; indicator: string; unit: s
   ],
 };
 const GOAL_STAGES = 7;
-const GOAL_FIELD_STAGE: Record<string, number> = { title: 0, definitionOfDone: 0, indicator: 1, unit: 1, baseline: 1, target: 1, quarterNotes: 2, motives: 3, priceText: 4, pressuredAxes: 4, priceDecision: 4, obstacle: 5, ifThen: 5, estimatedHours: 6, deadlineWeeks: 6 };
+const GOAL_FIELD_STAGE: Record<string, number> = { title: 0, definitionOfDone: 0, indicator: 1, unit: 1, baseline: 1, target: 1, quarterNotes: 1, motives: 3, priceText: 4, pressuredAxes: 4, priceDecision: 4, obstacle: 5, ifThen: 5, estimatedHours: 6, deadlineWeeks: 6 };
 const toNum = (s: string) => Number(s.trim().replace(",", "."));
 
 export function GoalStep({ microKey, position, total, routine, guardCount, existing, visionValues, visionLine, doneHref }: { microKey: string; position: number; total: number; routine: Routine; guardCount: number; existing: GoalInit | null; visionValues: string[]; visionLine?: string; doneHref?: string }) {
   const router = useRouter();
   const m = microByKey(microKey)!;
   const [stage, setStage] = useState(0);
+  const [kind, setKind] = useState<"numero" | "marcos">(existing?.kind === "marcos" ? "marcos" : "numero");
   const [g, setG] = useState({
     title: existing?.title ?? "",
     definitionOfDone: existing?.definitionOfDone ?? "",
@@ -322,10 +334,13 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
   const sc = motivesDone ? selfConcordance(motives) : null;
   const bad = (f: string) => err?.field === f;
   const b = toNum(g.baseline), t = toNum(g.target);
-  const measurable = g.baseline.trim() !== "" && g.target.trim() !== "" && Number.isFinite(b) && Number.isFinite(t) && b !== t ? { baseline: b, target: t, startDate: existing?.startDate ?? todayLocal() } : null;
+  const startDate = existing?.startDate ?? todayLocal();
+  const measurable = g.baseline.trim() !== "" && g.target.trim() !== "" && Number.isFinite(b) && Number.isFinite(t) && b !== t ? { baseline: b, target: t, startDate } : null;
+  const milestonesOk = g.quarterNotes.every((n) => n.trim().length >= 3);
+  const quarterDates = cascade({ baseline: 0, target: 4, startDate }).quarters;
   const canNext = [
     g.title.trim().length >= 4 && g.definitionOfDone.trim().length >= 4,
-    g.indicator.trim().length >= 3 && g.unit.trim().length >= 1 && measurable !== null,
+    kind === "marcos" ? milestonesOk : g.indicator.trim().length >= 3 && g.unit.trim().length >= 1 && measurable !== null,
     true,
     motivesDone,
     g.priceText.trim().length >= 4,
@@ -335,7 +350,7 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
   const submit = (priceDecision: "aceito" | "outra_rota") =>
     run(
       async () => {
-        const r = await P.saveGoal({ microKey, ...g, deadlineWeeks: 52, motives, priceDecision });
+        const r = await P.saveGoal({ microKey, ...g, kind, deadlineWeeks: 52, motives, priceDecision });
         if (r?.field) setStage(GOAL_FIELD_STAGE[r.field] ?? stage);
         return r;
       },
@@ -357,7 +372,8 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
             <div className="stack" style={{ gap: 6 }}>
               <span className="small">Exemplos do formato:</span>
               <div className="chips">
-                {GOAL_EXAMPLES[m.axis].map((x) => <button key={x.title} type="button" className="chip" onClick={() => set({ title: x.title, indicator: x.indicator, unit: x.unit, baseline: x.baseline, target: x.target })}>{x.title}</button>)}
+                {GOAL_EXAMPLES[m.axis].map((x) => <button key={x.title} type="button" className="chip" onClick={() => { setKind("numero"); set({ title: x.title, indicator: x.indicator, unit: x.unit, baseline: x.baseline, target: x.target }); }}>{x.title}</button>)}
+                <button type="button" className="chip" onClick={() => { setKind("marcos"); set({ title: MILESTONE_EXAMPLES[m.axis].title, quarterNotes: [...MILESTONE_EXAMPLES[m.axis].notes] }); }}>{MILESTONE_EXAMPLES[m.axis].title}</button>
               </div>
             </div>
           )}
@@ -365,18 +381,46 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
       )}
       {stage === 1 && (
         <div className="ask">
-          <h2>Como <em>medir</em> o caminho?</h2>
-          <p className="sub">Um número que você consegue checar todo mês. É ele que diz se você está na rota.</p>
-          <div className="grid2">
-            <label className="field" style={{ gridColumn: "1 / -1" }}><span className="label">O que medir</span><input type="text" maxLength={60} value={g.indicator} onChange={(e) => set({ indicator: e.target.value })} aria-invalid={bad("indicator")} placeholder={GOAL_EXAMPLES[m.axis][0]!.indicator} /></label>
-            <label className="field"><span className="label">Unidade</span><input type="text" maxLength={20} value={g.unit} onChange={(e) => set({ unit: e.target.value })} aria-invalid={bad("unit")} placeholder={GOAL_EXAMPLES[m.axis][0]!.unit} /></label>
-            <span />
-            <label className="field"><span className="label">Hoje</span><input type="text" inputMode="decimal" value={g.baseline} onChange={(e) => set({ baseline: e.target.value })} aria-invalid={bad("baseline")} placeholder={GOAL_EXAMPLES[m.axis][0]!.baseline} /></label>
-            <label className="field"><span className="label">Em 1 ano</span><input type="text" inputMode="decimal" value={g.target} onChange={(e) => set({ target: e.target.value })} aria-invalid={bad("target")} placeholder={GOAL_EXAMPLES[m.axis][0]!.target} /></label>
+          <h2>Como <em>acompanhar</em> o caminho?</h2>
+          <div className="mode" role="group" aria-label="Como acompanhar a meta">
+            <button type="button" aria-pressed={kind === "numero"} onClick={() => setKind("numero")}>Um número</button>
+            <button type="button" aria-pressed={kind === "marcos"} onClick={() => setKind("marcos")}>Marcos</button>
           </div>
+          {kind === "numero" ? (
+            <>
+              <p className="sub">Um número que você consegue checar todo mês. É ele que diz se você está na rota.</p>
+              <div className="grid2">
+                <label className="field" style={{ gridColumn: "1 / -1" }}><span className="label">O que medir</span><input type="text" maxLength={60} value={g.indicator} onChange={(e) => set({ indicator: e.target.value })} aria-invalid={bad("indicator")} placeholder={GOAL_EXAMPLES[m.axis][0]!.indicator} /></label>
+                <label className="field"><span className="label">Unidade</span><input type="text" maxLength={20} value={g.unit} onChange={(e) => set({ unit: e.target.value })} aria-invalid={bad("unit")} placeholder={GOAL_EXAMPLES[m.axis][0]!.unit} /></label>
+                <span />
+                <label className="field"><span className="label">Hoje</span><input type="text" inputMode="decimal" value={g.baseline} onChange={(e) => set({ baseline: e.target.value })} aria-invalid={bad("baseline")} placeholder={GOAL_EXAMPLES[m.axis][0]!.baseline} /></label>
+                <label className="field"><span className="label">Em 1 ano</span><input type="text" inputMode="decimal" value={g.target} onChange={(e) => set({ target: e.target.value })} aria-invalid={bad("target")} placeholder={GOAL_EXAMPLES[m.axis][0]!.target} /></label>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="sub">Para o que um número distorceria (estar presente, um traço seu, algo que depende de outras pessoas): o que precisa ser verdade ao fim de cada trimestre. Comece pelo último.</p>
+              {[3, 2, 1, 0].map((i) => (
+                <label key={i} className="field">
+                  <span className="label">Marco do T{i + 1} <span className="small">· até {new Date(quarterDates[i]!.date + "T12:00:00Z").toLocaleDateString("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" })}</span></span>
+                  <input type="text" maxLength={120} value={g.quarterNotes[i]} aria-invalid={bad("quarterNotes")} onChange={(e) => set({ quarterNotes: g.quarterNotes.map((x, k) => (k === i ? e.target.value : x)) })} placeholder={MILESTONE_EXAMPLES[m.axis].notes[i]} />
+                </label>
+              ))}
+            </>
+          )}
         </div>
       )}
-      {stage === 2 && measurable && (
+      {stage === 2 && kind === "marcos" && (
+        <div className="ask">
+          <h2>O ano, <em>marco a marco</em></h2>
+          {visionLine && <p className="from-vision"><small>Sua visão em {AXES[m.axis].label}</small>{visionLine}</p>}
+          <ol className="trail" aria-label="Marcos do ano">
+            {[0, 1, 2, 3].map((i) => <li key={i}><span className="t-label">T{i + 1}<small> · até {new Date(quarterDates[i]!.date + "T12:00:00Z").toLocaleDateString("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" })}</small></span><span className="t-value">{g.quarterNotes[i]}</span></li>)}
+          </ol>
+          <p className="sub">Na análise do mês você marca o que já está pronto. Um marco atrasado pede atenção; dois, uma decisão.</p>
+        </div>
+      )}
+      {stage === 2 && kind === "numero" && measurable && (
         <div className="ask">
           <h2>O ano, <em>de trás para frente</em></h2>
           <p className="sub">O app divide o caminho em semestre, trimestres e meses. Se quiser, diga o que precisa estar pronto em cada trimestre, começando pelo último.</p>

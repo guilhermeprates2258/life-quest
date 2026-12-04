@@ -288,7 +288,7 @@ export function ReadinessStep() {
         ))}
       </div>
       {err && <p className="err" role="alert">{err}</p>}
-      <p className="small">Isso muda o ritmo do app: quem está explorando não recebe cobrança; quem já começou recebe mais desafio. Você pode mudar depois.</p>
+      <p className="small">Não há resposta certa. Fica no seu perfil e serve de ponto de partida para as revisões. Você pode mudar depois.</p>
     </>
   );
 }
@@ -304,6 +304,22 @@ export function DiscoveryStep() {
   if (!view) return <p className="small" role="status">{err ?? "Preparando a primeira pergunta…"}</p>;
   if (view.done) return <DiscoveryDone quotes={view.quotes} safety={view.safety} onNext={() => router.refresh()} />;
   const fail = () => setErr("Algo falhou do nosso lado. Sua resposta não se perdeu: tente de novo em instantes.");
+  if (view.askPulse && !view.paused) {
+    const pick = (v: number) => start(async () => { try { const r = await A.answerStartPulse(v); if (r.error) setErr(r.error); else setView({ ...view, askPulse: false }); } catch { fail(); } });
+    return (
+      <>
+        <span className="kicker">Antes das perguntas</span>
+        <h2>Hoje, quão <em>clara</em> está para você a direção da sua vida?</h2>
+        <div className="scale7" role="group" aria-label="Clareza da direção de 1 a 7">
+          {[1, 2, 3, 4, 5, 6, 7].map((n) => <button key={n} type="button" disabled={pending} onClick={() => pick(n)}>{n}</button>)}
+        </div>
+        <div className="row small" style={{ justifyContent: "space-between" }}><span>nada clara</span><span>muito clara</span></div>
+        <p className="small">Vamos perguntar de novo depois da sua visão e uma vez por mês. É assim que o app sabe se está ajudando você.</p>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button type="button" className="linkbtn" disabled={pending} onClick={() => setView({ ...view, askPulse: false })}>Pular</button>
+      </>
+    );
+  }
   if (view.paused) {
     return (
       <>

@@ -57,6 +57,13 @@
       "when": 1796258748252,
       "tag": "0007_cascade_penalty",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796344815430,
+      "tag": "0008_goal_kinds_decisions_pulses",
+      "breakpoints": true
     }
   ]
 }
