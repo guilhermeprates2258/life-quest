@@ -337,9 +337,16 @@ function kingdomInit() {
   for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) KP.army.push({ k: r === 3 ? 'tnt' : 'goblin', hx: gcx - 2.6 + r * 0.9, hy: gcy - 1.9 + c * 0.95, t: Math.random() * 3 });
   KP.army.push({ k: 'brute', hx: gcx - 4.4, hy: gcy, t: 0, boss: true });
   for (const u of KP.army) { u.x = u.hx; u.y = u.hy; u.left = true; u.st = 'idle'; }
-  /* the soldiers stand in ranks at the war camp */
+  /* the soldiers train in pairs at the war camp: partners face each other across the screen (the side-view sprites
+     only turn left and right), close enough for the blades to meet. Pair i stands along the camp's long side. */
   KP.soldiers = [];
-  for (let k = 0; k < 10; k++) KP.soldiers.push({ spec: GUARD(k % 3), hx: -4.2 + (k % 5) * 1.0, hy: -6.0 + Math.floor(k / 5) * 0.9, face: Math.PI * 0.75, anim: 'idle', t: Math.random() * 3 });
+  /* pair centres in screen pixels around the camp's centre (a world step of x is (+16, +8) px, of y (-16, +8) px) */
+  const CX = -2.2, CY = -5.55, toW = (sx, sy) => [CX + (sx / 16 + sy / 8) / 2, CY + (sy / 8 - sx / 16) / 2];
+  const PAIRS = [[-42, -12], [42, -12], [-42, 16], [42, 16], [0, 40]];
+  for (let k = 0; k < 10; k++) {
+    const pair = k >> 1, b = k & 1, [px, py] = PAIRS[pair], [hx, hy] = toW(px + (b ? 14 : -14), py);
+    KP.soldiers.push({ spec: GUARD(k % 3), pair, side: b, hx, hy, face: b ? Math.PI * 0.75 : -Math.PI * 0.25, anim: 'idle', t: Math.random() * 3 });
+  }
   for (const s of KP.soldiers) { s.x = s.hx; s.y = s.hy; }
 }
 function peopleTick(dt) {
@@ -482,11 +489,23 @@ function drawKingdom(rb, cam, now, U) {
   if (WAR.phase === 'none') {
     for (const u of KP.army) U(blitActor(rb, cam, u.k, 'idle', u.t, false, u.x, u.y));
     KP.soldiers.forEach((s, i) => {
-      /* sparring drill: the two ranks face each other and trade blows, with a breather every few seconds */
-      const cyc = (G.time * 0.22 + (i % 5) * 0.13) % 1, row = Math.floor(i / 5);
-      s.face = row === 0 ? Math.PI / 2 : -Math.PI / 2;
-      if (cyc < 0.78) { s.anim = 'attack'; s.atk = s.atk || { s: 0 }; s.atk.s = ((G.time + (i % 5) * 0.21 + row * 0.35) / 0.7) % 1; }
-      else { s.anim = 'idle'; s.atk = null; }
+      /* sparring drill: in each pair one strikes and the other takes it on the shield, then they swap; every few
+         exchanges the pair steps back for a breath. The blades meet halfway, with a spark. */
+      const T = 1.5, off = s.pair * 0.37, cyc = ((G.time + off) / T), turn = Math.floor(cyc) % 2, ph = cyc % 1;
+      const rest = Math.floor((G.time + off) / (T * 4)) % 3 === 2;
+      s.face = s.side ? Math.PI * 0.75 : -Math.PI * 0.25;
+      if (rest) { s.anim = 'idle'; s.atk = null; }
+      else if (turn === s.side) {
+        /* the striker: the swing lands at 55% */
+        s.anim = 'attack'; s.atk = s.atk || { s: 0 }; s.atk.s = Math.min(0.99, ph * 1.15);
+        if (s.lastPh !== undefined && s.lastPh < 0.55 && ph >= 0.55 && SCENE === 'forest') {
+          const mate = KP.soldiers[i ^ 1]; sparks((s.x + mate.x) / 2, (s.y + mate.y) / 2, 0.75, 5);
+        }
+      } else {
+        /* the partner braces and recoils when the blow lands */
+        s.atk = null; s.anim = ph > 0.55 && ph < 0.8 ? 'hurt' : 'idle';
+      }
+      s.lastPh = ph;
       U(blitPerson(rb, cam, s));
     });
   } else {

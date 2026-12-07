@@ -6,8 +6,10 @@ import { READINESS } from "@/domain/motivation";
 import { HERO_MODELS } from "@/domain/hero";
 import { AXES, AXIS_KEYS, MICROS } from "@/domain/taxonomy";
 import { IDENTITY_PREFIX, microLabel } from "@/domain/plan";
-import { PENALTY } from "@/domain/review";
+import { PENALTY, WEEKDAY_NAMES } from "@/domain/review";
 import { PenaltySwitch } from "./penalty";
+import { ReviewDayPicker } from "./settings";
+import { PushToggle } from "@/components/PushToggle";
 import { HeroPreview } from "@/components/HeroPreview";
 import { WheelChart } from "@/components/WheelChart";
 import { InstallHint } from "@/components/InstallHint";
@@ -79,13 +81,27 @@ export default async function Page() {
         </section>
       )}
 
-      <section className="stack" style={{ gap: 8 }} aria-labelledby="comp">
-        <h2 className="period" id="comp">Compensação</h2>
-        <p className="small">Cada atividade que ficar sem fazer vira, no dia seguinte, {s.penaltyKind === "passos" ? `+${PENALTY.passos.per.toLocaleString("pt-BR")} passos (até +${PENALTY.passos.max.toLocaleString("pt-BR")})` : `+${PENALTY.agua.per} mL de água (até +1 L)`}. Dias marcados como &ldquo;a vida está pesada&rdquo; não contam.</p>
-        <PenaltySwitch kind={s.penaltyKind} />
+      <section className="stack" style={{ gap: 0 }} aria-labelledby="configuracoes-t" id="configuracoes">
+        <h2 className="period" id="configuracoes-t">Configurações</h2>
+        <div className="setting">
+          <b>Dia da revisão da semana</b>
+          <p className="small">O convite para a revisão aparece toda {WEEKDAY_NAMES[s.reviewWeekday]} e fica até dois dias depois.</p>
+          <ReviewDayPicker day={s.reviewWeekday} />
+        </div>
+        <div className="setting">
+          <b>Notificações</b>
+          <PushToggle />
+        </div>
+        <div className="setting">
+          <b>Compensação de um dia incompleto</b>
+          <p className="small">Cada atividade que ficar sem fazer vira, no dia seguinte, {s.penaltyKind === "passos" ? `+${PENALTY.passos.per.toLocaleString("pt-BR")} passos (até +${PENALTY.passos.max.toLocaleString("pt-BR")})` : `+${PENALTY.agua.per} mL de água (até +1 L)`}. Dias marcados como &ldquo;a vida está pesada&rdquo; não contam.</p>
+          <PenaltySwitch kind={s.penaltyKind} />
+        </div>
+        <div className="setting">
+          <b>App no celular</b>
+          <InstallHint bare />
+        </div>
       </section>
-
-      <InstallHint />
 
       <section className="stack" style={{ gap: 0 }} aria-labelledby="conta">
         <h2 className="period" id="conta">Conta</h2>

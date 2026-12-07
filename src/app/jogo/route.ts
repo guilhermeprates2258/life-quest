@@ -5,9 +5,12 @@ import path from "node:path";
 import { currentUser } from "@/auth/session";
 import { db } from "@/db/client";
 import { onboardingSnapshot, safetyPaused } from "@/db/repo";
-import { nextStep } from "@/domain/onboarding";
+import { firstPartDone } from "@/domain/onboarding";
 import { gameCsp } from "@/security/csp";
 import { gameLife, planSnapshot } from "@/db/plan-repo";
+import { loadGameState, waitingFinds } from "@/db/game-repo";
+import { markVisit } from "@/app/(app)/guard";
+import { searching } from "@/domain/finds";
 import { levelFor } from "@/domain/progression";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +19,9 @@ export async function GET(req: Request) {
   const u = await currentUser();
   if (!u) return Response.redirect(new URL("/entrar", req.url), 303);
   const s = await onboardingSnapshot(db(), u.userId);
-  /* the game opens after the onboarding (it needs the hero) and stays paused while the clinical route is open */
+  /* the game opens after the first access (vision and hero) and stays paused while the clinical route is open */
   if (await safetyPaused(db(), u.userId)) return Response.redirect(new URL("/ajuda?pausa=1", req.url), 303);
-  if (!s.heroRow || nextStep({ ...s, scores: s.wheelComplete ? s.scores : null }) !== "concluido") return Response.redirect(new URL("/jornada", req.url), 303);
+  if (!s.heroRow || !firstPartDone({ ...s, scores: s.wheelComplete ? s.scores : null })) return Response.redirect(new URL("/jornada", req.url), 303);
   /* the game is always seen inside the app (upright, with navigation); a direct visit goes to the app's own screen */
   if (new URL(req.url).searchParams.get("app") !== "1") return Response.redirect(new URL("/heroi", req.url), 303);
   let html: string;
@@ -44,8 +47,19 @@ export async function GET(req: Request) {
     face("Inter", "inter-latin-400-normal.woff2", 400), face("Inter", "inter-latin-500-normal.woff2", 500), face("Inter", "inter-latin-600-normal.woff2", 600),
   ].join("")}</style>`;
   const page = html.replace(/<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>\s*/g, "");
-  const life = await gameLife(db(), u.userId, (await planSnapshot(db(), u.userId)).timezone);
-  const lifeJson = JSON.stringify({ ...life, level: levelFor(life.xp) }).replace(/</g, "\\u003c");
+  const ps = await planSnapshot(db(), u.userId);
+  await markVisit(u.userId, ps.lastSeenAt);
+  const [life, saved, finds] = await Promise.all([gameLife(db(), u.userId, ps.timezone), loadGameState(db(), u.userId), waitingFinds(db(), u.userId)]);
+  const lifeJson = JSON.stringify({
+    ...life,
+    level: levelFor(life.xp),
+    /* the hero keeps searching while the person shows up; two days away and it stops (src/domain/finds.ts) */
+    searching: searching(ps.lastSeenAt ?? new Date(), new Date()),
+    awayDays: ps.lastSeenAt ? Math.floor((Date.now() - ps.lastSeenAt.getTime()) / 86_400_000) : 0,
+    finds: finds.map((f) => ({ id: f.id, kind: f.kind, at: f.foundAt.toISOString() })),
+    planned: ps.planConfirmedAt !== null,
+    state: saved,
+  }).replace(/</g, "\\u003c");
   const boot = `<script>window.LQ_LIFE=${lifeJson};try{localStorage.setItem('lq.onboarding.v2',${JSON.stringify(JSON.stringify(profile)).replace(/</g, "\\u003c")})}catch(e){}</script>`;
   /* the prototype page is a body fragment (it was authored for the artifact viewer); give it a full document */
   const doc = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}</style>${fonts}${boot}</head><body${new URL(req.url).searchParams.get("app") === "1" ? ' class="in-app"' : ""}>${page}</body></html>`;

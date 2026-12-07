@@ -17,7 +17,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /* ---------------------------------------------------------------- snapshot */
 export async function planSnapshot(db: Db, userId: string) {
-  const [profile] = await db.select({ timezone: t.profiles.timezone, planConfirmedAt: t.profiles.planConfirmedAt, penaltyKind: t.profiles.penaltyKind }).from(t.profiles).where(eq(t.profiles.userId, userId));
+  const [profile] = await db.select({ timezone: t.profiles.timezone, planConfirmedAt: t.profiles.planConfirmedAt, penaltyKind: t.profiles.penaltyKind, reviewWeekday: t.profiles.reviewWeekday, lastSeenAt: t.profiles.lastSeenAt }).from(t.profiles).where(eq(t.profiles.userId, userId));
   const [vision] = await db.select().from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).orderBy(desc(t.lifeVisions.version)).limit(1);
   const fg = await db.select().from(t.focusGuard).where(eq(t.focusGuard.userId, userId));
   const [routine] = await db.select().from(t.routines).where(eq(t.routines.userId, userId));
@@ -27,6 +27,8 @@ export async function planSnapshot(db: Db, userId: string) {
     timezone: profile?.timezone ?? "America/Sao_Paulo",
     planConfirmedAt: profile?.planConfirmedAt ?? null,
     penaltyKind: isPenaltyKind(profile?.penaltyKind) ? profile.penaltyKind : null,
+    reviewWeekday: profile?.reviewWeekday ?? 0,
+    lastSeenAt: profile?.lastSeenAt ?? null,
     vision: vision ?? null,
     focus: fg.filter((r) => r.kind === "foco").map((r) => r.microKey),
     guard: fg.filter((r) => r.kind === "guarda").map((r) => r.microKey),
@@ -129,7 +131,7 @@ export async function confirmPlan(db: Db, userId: string, slots: { activityId: s
 }
 
 /* ---------------------------------------------------------------- today and the check-in */
-function dayRange(date: string, tz: string) {
+export function dayRange(date: string, tz: string) {
   return { from: zonedInstant(date, 0, tz), to: zonedInstant(addDays(date, 1), 0, tz) };
 }
 
@@ -276,16 +278,24 @@ export async function gameLife(db: Db, userId: string, tz: string) {
 /** The confirmed week repeats: whenever the app is opened, the next 7 days are filled with the confirmed
     activities that are missing (never in the past, never twice, never on top of something already there).
     Activities added after the last confirmation wait until the week is confirmed again. */
-export async function ensureScheduled(db: Db, userId: string, now = new Date()): Promise<number> {
-  const s = await planSnapshot(db, userId);
-  if (!s.planConfirmedAt || !s.routine) return 0;
+/** The confirmed week as a pattern by weekday (activities added after the last confirmation, and those of a parked
+    goal, are left out). Shared by the rolling schedule and the month view's projection. */
+function confirmedPattern(s: Awaited<ReturnType<typeof planSnapshot>>) {
+  if (!s.planConfirmedAt || !s.routine) return null;
   /* a parked goal's activities wait until it is resumed */
   const parked = new Set(s.goals.filter((g) => g.parkedAt).map((g) => g.id));
   const confirmed = s.activities.filter((a) => a.createdAt <= s.planConfirmedAt! && !(a.goalId && parked.has(a.goalId)));
-  if (!confirmed.length) return 0;
+  if (!confirmed.length) return null;
   const acts = confirmed.map((a) => ({ ...a, period: a.period as "manha" | "tarde" | "noite" | "qualquer", difficulty: a.difficulty as Difficulty, anchor: a.anchor ?? "", minimumVersion: a.minimumVersion ?? "" }));
+  return { week: checkWeek(acts, s.routine, s.guard), byId: new Map(confirmed.map((a) => [a.id, a])) };
+}
+
+export async function ensureScheduled(db: Db, userId: string, now = new Date()): Promise<number> {
+  const s = await planSnapshot(db, userId);
+  const pattern = confirmedPattern(s);
+  if (!pattern) return 0;
   const { date } = localDay(now, s.timezone);
-  const slots = weekSlots(checkWeek(acts, s.routine, s.guard), date, s.timezone, now);
+  const slots = weekSlots(pattern.week, date, s.timezone, now);
   if (!slots.length) return 0;
   return db.transaction(async (tx) => {
     /* one scheduler per person at a time: two tabs opening the app never insert the same day twice */
@@ -363,9 +373,9 @@ export async function goalsOverview(db: Db, userId: string, tz: string, now = ne
 }
 
 /* ---------------------------------------------------------------- the week and its review */
-export async function weekView(db: Db, userId: string, tz: string, now = new Date()) {
+export async function weekView(db: Db, userId: string, tz: string, now = new Date(), anchor?: string) {
   const { date } = localDay(now, tz);
-  const start = weekStart(date);
+  const start = weekStart(anchor ?? date);
   const rows = await instancesBetween(db, userId, dayRange(start, tz).from, dayRange(addDays(start, 6), tz).to);
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => {
     const d = addDays(start, i);
@@ -482,5 +492,72 @@ export async function savePulse(db: Db, userId: string, moment: PulseMoment, val
 
 export async function hasPulse(db: Db, userId: string, moment: PulseMoment) {
   const [r] = await db.select({ id: t.pulses.id }).from(t.pulses).where(and(eq(t.pulses.userId, userId), eq(t.pulses.moment, moment))).limit(1);
+  return !!r;
+}
+
+/* ---------------------------------------------------------------- looking ahead */
+/** The next day (from tomorrow, up to a week ahead) that has activities, so an empty or finished today can show
+    what comes next. Reads the already scheduled rows (the rolling schedule keeps the next 7 days filled). */
+export async function nextDay(db: Db, userId: string, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const rows = await instancesBetween(db, userId, dayRange(addDays(date, 1), tz).from, dayRange(addDays(date, 7), tz).to);
+  const first = rows.find((r) => r.status !== "skipped");
+  if (!first) return null;
+  const day = localDay(first.start, tz).date;
+  return { date: day, tomorrow: day === addDays(date, 1), items: rows.filter((r) => localDay(r.start, tz).date === day) };
+}
+
+export type MonthDay = { date: string; projected: boolean; items: { id: string; start: Date; title: string; microKey: string | null; status: string; doneVersion: string | null }[] };
+
+/** A calendar month: what happened and what is scheduled come from the database; days beyond the rolling schedule
+    (more than a week ahead) are projected from the confirmed week, marked as projected (nothing is written). */
+export async function monthView(db: Db, userId: string, month: string | null, now = new Date()) {
+  const s = await planSnapshot(db, userId);
+  const tz = s.timezone;
+  const { date: today } = localDay(now, tz);
+  const ym = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : today.slice(0, 7);
+  const first = `${ym}-01`;
+  const next = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 1)).toISOString().slice(0, 10);
+  const count = Math.round((Date.parse(next) - Date.parse(first)) / 86_400_000);
+  const rows = await instancesBetween(db, userId, dayRange(first, tz).from, dayRange(addDays(next, -1), tz).to);
+  const horizon = addDays(today, 6);
+  const pattern = confirmedPattern(s);
+  const days: MonthDay[] = [];
+  for (let i = 0; i < count; i++) {
+    const d = addDays(first, i);
+    if (d > horizon && pattern) {
+      const wd = new Date(d + "T12:00:00Z").getUTCDay();
+      const placed = pattern.week.days[wd]?.plan.placed ?? [];
+      days.push({
+        date: d,
+        projected: true,
+        items: placed.map((p) => {
+          const a = pattern.byId.get(p.id)!;
+          return { id: `${p.id}:${d}`, start: zonedInstant(d, p.start, tz), title: a.title, microKey: a.microKey, status: "scheduled", doneVersion: null };
+        }),
+      });
+    } else {
+      days.push({ date: d, projected: false, items: rows.filter((r) => localDay(r.start, tz).date === d).map((r) => ({ id: r.id, start: r.start, title: r.title, microKey: r.microKey, status: r.status, doneVersion: r.doneVersion })) });
+    }
+  }
+  const prev = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  return { month: ym, today, days, prev, next: next.slice(0, 7), timezone: tz };
+}
+
+/* ---------------------------------------------------------------- settings and presence */
+export async function setReviewWeekday(db: Db, userId: string, weekday: number) {
+  await db.update(t.profiles).set({ reviewWeekday: weekday, updatedAt: new Date() }).where(eq(t.profiles.userId, userId));
+}
+
+/** Marks the app as opened, at most once every 10 minutes (one cheap conditional update). */
+export async function touchSeen(db: Db, userId: string, now = new Date()) {
+  await db
+    .update(t.profiles)
+    .set({ lastSeenAt: now })
+    .where(and(eq(t.profiles.userId, userId), sql`(${t.profiles.lastSeenAt} is null or ${t.profiles.lastSeenAt} < ${new Date(now.getTime() - 600_000).toISOString()}::timestamptz)`));
+}
+
+export async function hasReview(db: Db, userId: string, weekStartDate: string): Promise<boolean> {
+  const [r] = await db.select({ w: t.weeklyReviews.weekStart }).from(t.weeklyReviews).where(and(eq(t.weeklyReviews.userId, userId), eq(t.weeklyReviews.weekStart, weekStartDate)));
   return !!r;
 }

@@ -30,16 +30,11 @@ function updateHUD() {
   pill.textContent = ph === 'held' ? alive + ' zumbis na barricada' : ph === 'battle' || ph === 'incoming' ? 'Horda no portão · ' + alive : ph === 'won' ? 'Horda vencida' : 'Portão tranquilo';
   $('frag').textContent = G.frag;
   $('stock').textContent = G.stock;
-  const busy = ph === 'battle' || ph === 'incoming' || ph === 'won';
-  $('retry').disabled = busy;
-  $('retry').textContent = ph === 'held' ? 'Abrir o app de novo' : 'Próxima horda';
   $('coins').textContent = G.coins;
   if (SCENE !== 'city') {
     const W = WAR.phase;
     pill.dataset.state = W === 'battle' || W === 'march' ? 'fight' : W === 'won' ? 'won' : 'calm';
     pill.textContent = { none: 'Reino em paz', march: 'Os goblins marcham', battle: 'Guerra!', won: 'Vitória do reino', lost: 'O exército recuou' }[W];
-    $('retry').disabled = W !== 'none' || SCENE === 'smithy';
-    $('retry').textContent = 'Chamar a guerra';
   }
 }
 function updateWeek() {
@@ -146,6 +141,14 @@ function buildCard() {
       buildSlots(); buildDoll(); updateStatus();
     });
     acts.append(btn); c.append(acts);
+  } else if (id === 'chest_box') {
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn primary';
+    const hasKey = KEY_ORDER.some(k => BAG[k]);
+    btn.textContent = hasKey ? 'Abrir com uma chave' : 'Precisa de uma chave';
+    btn.disabled = !hasKey;
+    btn.addEventListener('click', () => { closeEquip(); chestFound('', true); });
+    acts.append(btn); c.append(acts);
   } else if (it.slot === 'use') {
     const acts = document.createElement('div'); acts.className = 'acts';
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn primary'; btn.textContent = 'Usar (+' + it.st.hp + ' de vida)';
@@ -198,7 +201,7 @@ function updateBubbles() {
 function clickNpc(id) {
   if (id === 'merchant') { if (!RU.said.merchant) talkTo('merchant'); openShop('market'); }
   else if (id === 'smith' || id === 'forge') setScene('smithy');
-  else if (id === 'smithIn') openShop('smith');
+  else if (id === 'smithIn') openForge();
   else if (id === 'stash') openStash();
   else talkTo(id);
 }
@@ -341,6 +344,7 @@ function buildMinimap() {
     const r = cv.getBoundingClientRect();
     const bx = (e.clientX - r.left) / r.width * S.W, by = (e.clientY - r.top) / r.height * S.H;
     A.manual = true; A.vx = bx - A.vw / 2; A.vy = by - A.vh / 2; followBtn();
+    closeMenu();
   });
 }
 function drawMinimap() {
@@ -356,6 +360,7 @@ function drawMinimap() {
     ctx.fillRect(px * k - w / 2, py * k - 13 * k * 2.2, w, 22);
     ctx.fillStyle = '#ebe6da'; ctx.fillText(t, px * k, py * k - 13 * k * 2.2 + 16);
   }
+  drawPois(ctx, k, S);
   /* viewport and hero */
   ctx.strokeStyle = '#f2b24a'; ctx.lineWidth = 2;
   ctx.strokeRect(A.vxR * k, A.vyR * k, A.vw * k, A.vh * k);
@@ -402,13 +407,9 @@ async function boot2() {
   resize();
   buildMinimap();
   window.addEventListener('resize', () => { resize(); });
-  $('done').addEventListener('input', e => { G.week.done = +e.target.value; updateWeek(); });
-  $('retry').addEventListener('click', () => { A.manual = false; followBtn(); if (SCENE === 'forest') { startWar(); updateHUD(); return; } G.firstHorde = true; startHorde(G.threat.phase !== 'held'); updateHUD(); });
   $('forgeOut').addEventListener('click', () => setScene('forest'));
-  $('forgeShop').addEventListener('click', () => openShop('smith'));
+  $('forgeShop').addEventListener('click', () => openForge());
   G.onCoins = () => updateHUD();
-  $('equipBtn').addEventListener('click', openEquip);
-  document.querySelectorAll('[data-scene]').forEach(b => b.addEventListener('click', () => setScene(b.dataset.scene)));
   $('invBtn').addEventListener('click', () => A.open ? closeEquip() : openEquip());
   $('followBtn').addEventListener('click', () => { A.manual = false; followBtn(); });
   $('eqClose').addEventListener('click', closeEquip);
@@ -425,10 +426,6 @@ async function boot2() {
   eqc.addEventListener('pointerdown', e => { E.drag = e.clientX; E.auto = false; eqc.setPointerCapture(e.pointerId); });
   eqc.addEventListener('pointermove', e => { if (E.drag !== null) { E.face -= (e.clientX - E.drag) * 0.02; E.drag = e.clientX; } });
   eqc.addEventListener('pointerup', () => { E.drag = null; });
-  document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => {
-    G.speed = +b.dataset.speed;
-    document.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b));
-  }));
   /* drag to look around the city; a click on the hero opens the inventory */
   const drag = { on: false, x: 0, y: 0, moved: 0 };
   cv.addEventListener('pointerdown', e => { if (A.open) return; drag.on = true; drag.x = e.clientX; drag.y = e.clientY; drag.moved = 0; });
@@ -453,6 +450,7 @@ async function boot2() {
   lab.remove();
   log('Bom dia. O herói vai saquear o mercado antes que a horda volte.', 'sys');
   lifeApply();
+  metaBoot();
   /* phones: the hint speaks of touch, not of keys */
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { const hn = document.querySelector('.hint'); if (hn) hn.textContent = 'Arraste para olhar a cidade · toque no herói para o inventário'; }
   updateWeek(); updateHUD();
@@ -465,7 +463,6 @@ const SCN = {};
 async function setScene(name) {
   if (name === SCENE || A.switching) return;
   A.switching = true;
-  document.querySelectorAll('[data-scene]').forEach(x => x.setAttribute('aria-pressed', x.dataset.scene === name));
   SCN[SCENE] = { S: A.S, rb: A.rb };
   const from = SCENE;
   SCENE = name; Object.assign(MAP, MAPS[name]);
@@ -474,18 +471,19 @@ async function setScene(name) {
   if (name === 'forest' && from === 'smithy') { Object.assign(FH, { x: KG.forge.door[0] + 0.7, y: KG.forge.door[1], face: 0, anim: 'idle', wait: 2 }); }
   else if (name === 'forest') { if (!RU.foes.length) ruinsInit(); Object.assign(FH, { x: CAMP.home[0], y: CAMP.home[1], face: -2.3, anim: 'idle', wp: 0, wait: 1.5, dead: 0, hidden: false, flee: false, fight: null, atk: null }); if (A.open) closeEquip(); }
   ambientInit();
-  $('sceneNote').hidden = name !== 'forest';
   $('sceneBar').hidden = name !== 'smithy';
   if (name === 'smithy' && !RU.said.smith) talkTo('smith');
   $('threatName').textContent = name === 'city' ? 'A Horda' : 'Guerra contra a aldeia goblin';
   closeModal(); updateHUD(); updateWeek();
   buildMinimap(); drawMinimap();
   A.switching = false;
+  metaArrived(name, from);
 }
 function heroInYard() { const h = G.hero; return !h.hidden && h.x > YARD.x0 + 0.3 && h.x < YARD.x1 && h.y > YARD.y0 && h.y < YARD.y1 && !(h.cur && (h.cur.run || h.cur.carry)) && !h.carry; }
 function step(dt, now) {
   if (A.switching) return;
-  if (SCENE !== 'city') { SCENE === 'smithy' ? smithyTick(dt) : ruinsTick(dt); followCam(dt); renderWorld(now, dt); blit(now); updateBubbles(); if (A.open) renderCloseup(dt); if ((G.time * 2 | 0) !== UIS.hudT) { UIS.hudT = G.time * 2 | 0; updateHUD(); } return; }
+  dropTick(dt);
+  if (SCENE !== 'city') { SCENE === 'smithy' ? smithyTick(dt) : ruinsTick(dt); partsUpdate(dt); followCam(dt); renderWorld(now, dt); blit(now); updateBubbles(); if (A.open) renderCloseup(dt); if ((G.time * 2 | 0) !== UIS.hudT) { UIS.hudT = G.time * 2 | 0; updateHUD(); } return; }
   tick(dt);
   if (!G.firstHorde && G.time > 8 && heroInYard()) { G.firstHorde = true; startHorde(true); }
   followCam(dt);
@@ -501,7 +499,7 @@ function loop(now) {
   acc += dt;
   /* the art moves at 30 frames per second; skip frames on fast screens */
   if (acc >= 1 / 31) { const d = Math.min(0.05, acc); acc = 0; try { step(d, now); } catch (err) { console.error(err); } }
-  hudT += dt; if (hudT > 0.25) { hudT = 0; updateHUD(); drawMinimap(); }
+  hudT += dt; if (hudT > 0.25) { hudT = 0; updateHUD(); if (!$('menu').hidden) drawMinimap(); metaTick(0.25); }
   requestAnimationFrame(loop);
 }
 window.LQ = { G, A, E, step, startHorde, openEquip, closeEquip, setScene };

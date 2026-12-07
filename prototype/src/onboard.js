@@ -381,8 +381,6 @@ function lifeApply() {
   /* the week's defence is the real week: planned and done come from the person's check-ins, not a slider */
   if (typeof L.weekPlanned === 'number') {
     G.week.planned = Math.max(0, L.weekPlanned); G.week.done = Math.min(L.weekDone || 0, G.week.planned);
-    const sl = $('done');
-    if (sl) { sl.max = String(Math.max(1, G.week.planned)); sl.value = String(G.week.done); sl.disabled = true; sl.title = 'Vem dos seus check-ins da vida real'; }
   }
   if (L.gainedXp > 0) {
     const c = Math.floor(L.gainedXp / 2);

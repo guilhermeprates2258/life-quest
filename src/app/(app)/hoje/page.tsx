@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { db } from "@/db/client";
 import { safetyPaused } from "@/db/repo";
-import { ensureScheduled, today, totalXp, weekSummary, yesterdayPenalty } from "@/db/plan-repo";
-import { isPenaltyKind, penaltyText } from "@/domain/review";
+import { ensureScheduled, hasReview, nextDay, today, totalXp, weekSummary, yesterdayPenalty } from "@/db/plan-repo";
+import { isPenaltyKind, penaltyText, reviewWindow } from "@/domain/review";
+import { WEEKDAYS } from "@/domain/plan";
 import { PenaltyCard } from "./penalty";
 import { microLabel } from "@/domain/plan";
 import { levelProgress } from "@/domain/progression";
@@ -17,7 +18,11 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const { u, s } = await loopUser();
   await ensureScheduled(db(), u.userId);
-  const [t, xp, week, paused, penalty] = await Promise.all([today(db(), u.userId, s.timezone), totalXp(db(), u.userId), weekSummary(db(), u.userId, s.timezone), safetyPaused(db(), u.userId), yesterdayPenalty(db(), u.userId, s.timezone)]);
+  const [t, xp, week, paused, penalty, ahead] = await Promise.all([today(db(), u.userId, s.timezone), totalXp(db(), u.userId), weekSummary(db(), u.userId, s.timezone), safetyPaused(db(), u.userId), yesterdayPenalty(db(), u.userId, s.timezone), nextDay(db(), u.userId, s.timezone)]);
+  const win = reviewWindow(t.date, s.reviewWeekday);
+  const reviewDue = win.open && !(await hasReview(db(), u.userId, win.weekStart));
+  const clock = (d: Date) => new Intl.DateTimeFormat("pt-BR", { timeZone: s.timezone, hour: "2-digit", minute: "2-digit" }).format(d);
+  const aheadLabel = ahead ? (ahead.tomorrow ? "Amanhã" : `${WEEKDAYS[new Date(ahead.date + "T12:00:00Z").getUTCDay()]} ${ahead.date.slice(8, 10)}/${ahead.date.slice(5, 7)}`) : null;
   const lp = levelProgress(xp);
   const goalsById = new Map(s.goals.map((g) => [g.id, g]));
   const identities = (s.vision?.identities ?? {}) as Record<string, string>;
@@ -86,7 +91,31 @@ export default async function Page() {
         </div>
       )}
 
+      {reviewDue && !paused && (
+        <div className="callout">
+          <p><b>Dia de revisão</b> · 2 minutos para olhar a semana e ajustar o que travou.</p>
+          <Link className="btn" href="/semana/revisao">Fazer a revisão</Link>
+        </div>
+      )}
+
       {items.length ? <TodayList items={items} /> : <p className="lead">Nada planejado para hoje. Descanso também faz parte do plano.</p>}
+
+      {ahead && (
+        <details className="ahead" open={!items.length || pending.length === 0}>
+          <summary><span className="period">{aheadLabel}</span> <span className="small">{ahead.items.length} {ahead.items.length === 1 ? "atividade" : "atividades"}</span></summary>
+          <ul className="ahead-list">
+            {ahead.items.map((i) => {
+              const m = microByKey(i.microKey);
+              return (
+                <li key={i.id}>
+                  <span className="t">{clock(i.start)}</span>
+                  <span><span style={{ color: "#fff" }}>{i.title}</span><br /><span className="tag" style={{ ["--c" as string]: m ? AXES[m.axis].color : "#63e6ff" }}>{microLabel(i.microKey)}{i.minimumVersion ? ` · mínimo: ${i.minimumVersion}` : ""}</span></span>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
 
       {(pending.length > 0 || !t.reflection) && items.length > 0 && (
         <Link className="btn ghost" href="/checkin">{pending.length ? "Fechar o dia" : "Escrever a frase do dia"}</Link>

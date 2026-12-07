@@ -101,10 +101,11 @@ export function HeroStep({ suggestedName }: { suggestedName: string }) {
   const router = useRouter();
   const set = (p: Partial<HeroChoice>) => setH((x) => ({ ...x, ...p }));
   const pickModel = (m: HeroModel) => set({ model: m, hair: HAIRS[m][0]![0], beard: m === "f" ? null : h.beard });
-  const save = () => start(() => guarded(() => A.saveHero(h), setErr, () => router.refresh()));
+  /* the hero is the last thing of the first access: next, it arrives in the world */
+  const save = () => start(() => guarded(() => A.saveHero(h), setErr, () => router.push("/heroi")));
   return (
     <>
-      <span className="kicker">Etapa 2 · Personagem</span>
+      <span className="kicker">Etapa 3 · Personagem</span>
       <h1>Crie o seu <em>herói</em></h1>
       <div className="hero-stage">
         <HeroPreview model={h.model} hair={h.hair} beard={h.beard} colors={h} label={`${HERO_MODELS[h.model].label}, cabelo ${HAIRS[h.model].find(([k]) => k === h.hair)?.[1]}`} />
@@ -202,7 +203,7 @@ export function WheelStep({ initial }: { initial: readonly (number | null)[] | n
 
   return (
     <>
-      <span className="kicker">Etapa 3 · Roda de Equilíbrio</span>
+      <span className="kicker">Parte 2 · Roda de Equilíbrio</span>
       <h2>Como está cada área <em>hoje?</em></h2>
       <p className="small">Toque na fatia: quanto mais longe do centro, maior a nota (0 a 10). Vale a nota de hoje, não a ideal.</p>
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -248,7 +249,7 @@ export function ImportanceStep({ scores }: { scores: number[] }) {
   const toggle = (k: string) => setMarks((m) => (m.includes(k) ? m.filter((x) => x !== k) : m.length >= MAX_IMPORTANCE_MARKS ? m : [...m, k]));
   return (
     <>
-      <span className="kicker">Etapa 4 · Importância</span>
+      <span className="kicker">Parte 2 · Importância</span>
       <h2>Quais áreas <em>mais importam</em> para você agora?</h2>
       <p className="small">Toque em até {MAX_IMPORTANCE_MARKS}. Uma nota baixa numa área que não importa não vira meta. ({marks.length}/{MAX_IMPORTANCE_MARKS})</p>
       <div className="areas">
@@ -278,7 +279,7 @@ export function ReadinessStep() {
   const router = useRouter();
   return (
     <>
-      <span className="kicker">Etapa 5 · Seu momento</span>
+      <span className="kicker">Parte 2 · Seu momento</span>
       <h2>Qual frase te descreve <em>melhor agora?</em></h2>
       <div className="stack">
         {READINESS_KEYS.map((k: Readiness) => (
@@ -341,7 +342,7 @@ export function DiscoveryStep() {
   return (
     <>
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <span className="kicker">Etapa 6 · Pergunta {view.counter.step} de {view.counter.total}{view.followUp ? " · aprofundando" : ""}</span>
+        <span className="kicker">Parte 2 · Pergunta {view.counter.step} de {view.counter.total}{view.followUp ? " · aprofundando" : ""}</span>
       </div>
       <div className="bar"><i style={{ ["--p" as string]: `${(view.counter.step / view.counter.total) * 100}%` }} /></div>
       {view.safety !== "ok" && <SafetyPanel level={view.safety} />}

@@ -6,7 +6,7 @@ import { requireUser } from "@/auth/session";
 import { db } from "@/db/client";
 import * as repo from "@/db/repo";
 import * as plan from "@/db/plan-repo";
-import { diagnose, isObstacle, isPenaltyKind } from "@/domain/review";
+import { diagnose, isObstacle, isPenaltyKind, reviewTarget } from "@/domain/review";
 import { checkWeek, isTimeZone, localDay, validateActivity, validateFocusGuard, validateGoal, validateRoutine, validateVision, weekSlots } from "@/domain/plan";
 
 type Result = { error?: string; field?: string } | undefined;
@@ -19,8 +19,16 @@ async function ready() {
   return u;
 }
 
+/** The vision is written on first access, right after the profile (before the wheel and the questions). */
+async function profileReady() {
+  const u = await requireUser();
+  const s = await repo.onboardingSnapshot(db(), u.userId);
+  if (!s.agreedAt || !s.displayName || !s.birthYear) throw new Error("profile not finished");
+  return u;
+}
+
 export async function saveVision(input: unknown): Promise<Result> {
-  const u = await ready();
+  const u = await profileReady();
   const v = validateVision(input);
   if (!v.ok) return { error: v.message, field: v.field };
   await plan.saveVision(db(), u.userId, v.vision);
@@ -29,6 +37,7 @@ export async function saveVision(input: unknown): Promise<Result> {
   if (Number.isInteger(clarity) && clarity >= 1 && clarity <= 7) await plan.savePulse(db(), u.userId, "visao", clarity);
   revalidatePath("/plano");
   revalidatePath("/metas");
+  revalidatePath("/jornada");
   return undefined;
 }
 
@@ -152,7 +161,7 @@ export async function saveReview(input: unknown): Promise<{ error?: string; caus
   const u = await ready();
   const d = (input ?? {}) as Record<string, unknown>;
   const s = await plan.planSnapshot(db(), u.userId);
-  const w = await plan.weekView(db(), u.userId, s.timezone);
+  const w = await plan.weekView(db(), u.userId, s.timezone, new Date(), reviewTarget(localDay(new Date(), s.timezone).date, s.reviewWeekday));
   const goal = typeof d.goalId === "string" ? s.goals.find((g) => g.id === d.goalId) ?? null : null;
   let cause: number | null = null;
   const want = d.want === undefined || d.want === null ? null : Number(d.want);
@@ -250,6 +259,17 @@ export async function parkGoal(goalId: unknown, park: unknown): Promise<Result> 
   revalidatePath("/metas");
   revalidatePath("/hoje");
   revalidatePath("/semana");
+  return undefined;
+}
+
+/* ---------------------------------------------------------------- settings */
+export async function setReviewDay(weekday: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof weekday !== "number" || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) return { error: "Escolha um dia da semana." };
+  await plan.setReviewWeekday(db(), u.userId, weekday);
+  revalidatePath("/eu");
+  revalidatePath("/semana");
+  revalidatePath("/hoje");
   return undefined;
 }
 

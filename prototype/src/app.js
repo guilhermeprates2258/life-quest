@@ -137,6 +137,7 @@ function renderWorld(now, dt) {
   if (!h.hidden) {
     const hsp = heroSpec(), hf = heroFrame(h, G.time, hsp.model);
     if (Math.abs(Math.cos(h.face) - Math.sin(h.face)) > 0.05) h.left = faceLeft(h.face);
+    if (h.dropY) hf.dy = (hf.dy || 0) - Math.round(h.dropY);
     const bb = blitHero(rb, cam, heroPixels(hsp), hf.f, hf.abs ? false : !!h.left !== hf.flipX, h.x, h.y, hf);
     if (bb) { A.heroBB = bb; A.dirty.push([bb[0] - 1, bb[1] - 1, bb[2] + 1, bb[3] + 1]); }
   }
@@ -149,7 +150,7 @@ function renderWorld(now, dt) {
   }
   if (dyn) { A.dirty.push(dyn); outlinePass(rb, dyn[0] - 1, dyn[1] - 1, dyn[2] + 1, dyn[3] + 1); }
   /* particles */
-  if (city) for (const p of G.parts) {
+  for (const p of G.parts) {
     const [px, py, d] = proj(cam, p.x, p.y, p.z);
     const f = p.life / p.max;
     if (p.puff || p.star) { const bb2 = p.puff ? drawPuff(rb, Math.round(px), Math.round(py), d, f) : drawStar(rb, Math.round(px), Math.round(py), d, f); if (bb2) A.dirty.push(bb2); continue; }

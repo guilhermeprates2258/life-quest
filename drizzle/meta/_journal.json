@@ -64,6 +64,13 @@
       "when": 1796344815430,
       "tag": "0008_goal_kinds_decisions_pulses",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796683720497,
+      "tag": "0009_notifications_game_settings",
+      "breakpoints": true
     }
   ]
 }

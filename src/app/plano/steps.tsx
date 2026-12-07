@@ -66,7 +66,16 @@ const todayLocal = () => new Date().toLocaleDateString("sv-SE");
 const VISION_STAGES = ["identities", "portrait", "values", "statement", "check"] as const;
 const VISION_FIELD_STAGE: Record<string, number> = { identity: 0, portrait: 1, values: 2, feared: 2, statement: 3, recognition: 4, plausibility: 4 };
 
-export function VisionStep({ seed, quotes, identities, statement: initialStatement, doneHref }: { seed: { portrait: string; values: string[]; feared: string; identities?: Record<AxisKey, string> }; quotes: string[]; identities?: Record<AxisKey, string>; statement?: string; doneHref?: string }) {
+/* first access: a coach box per stage says what it is for (the person has not answered any question yet) */
+const VISION_GUIDE: [string, string][] = [
+  ["Quem você quer ser", "A visão de vida é o norte do Life Quest: as metas e a semana saem dela. Imagine que se passaram 5 anos e deu certo. Escreva uma frase por área, do jeito que alguém veria você vivendo."],
+  ["Um dia comum", "Descrever um dia concreto deixa a visão real. Escreva em primeira pessoa e no presente, como se já estivesse acontecendo."],
+  ["Seus valores", "Valores servem para decidir quando duas coisas boas disputam o seu tempo. Escolha três palavras que você quer que guiem as suas escolhas."],
+  ["Sua declaração", "Uma frase curta que resume tudo. Ela fica no topo da aba Eu e abre cada revisão do mês."],
+  ["Conferir", "Se você não se reconhecer, volte e ajuste só o trecho estranho. Dá para reescrever a visão quando quiser, na aba Metas."],
+];
+
+export function VisionStep({ seed, quotes, identities, statement: initialStatement, doneHref, guide = false }: { seed: { portrait: string; values: string[]; feared: string; identities?: Record<AxisKey, string> }; quotes: string[]; identities?: Record<AxisKey, string>; statement?: string; doneHref?: string; guide?: boolean }) {
   const router = useRouter();
   const [stage, setStage] = useState(0);
   const [portrait, setPortrait] = useState(seed.portrait);
@@ -93,11 +102,18 @@ export function VisionStep({ seed, quotes, identities, statement: initialStateme
     );
   return (
     <>
+      {guide && <span className="kicker">Etapa 2 · Visão de vida</span>}
       <FlowTop step={stage} total={VISION_STAGES.length} onBack={stage > 0 ? () => setStage(stage - 1) : undefined} />
+      {guide && (
+        <div className="guide" role="note">
+          <b>Passo {stage + 1} de {VISION_STAGES.length} · {VISION_GUIDE[stage]![0]}</b>
+          <p>{VISION_GUIDE[stage]![1]}</p>
+        </div>
+      )}
       {stage === 0 && (
         <div className="ask">
           <h2>Daqui a 5 anos, deu certo. <em>Quem é você</em> em cada área?</h2>
-          <p className="sub">Comece pelo que você respondeu nas perguntas. Uma frase concreta por área: o que alguém veria você fazendo.</p>
+          <p className="sub">{guide ? "Uma frase concreta por área: o que alguém veria você fazendo." : "Comece pelo que você respondeu nas perguntas. Uma frase concreta por área: o que alguém veria você fazendo."}</p>
           {AXIS_KEYS.map((a) => (
             <label key={a} className="field">
               <span className="label" style={{ color: AXES[a].color }}>{IDENTITY_PREFIX[a]}</span>
@@ -122,7 +138,7 @@ export function VisionStep({ seed, quotes, identities, statement: initialStateme
       {stage === 2 && (
         <div className="ask">
           <h2>Três <em>valores-bússola</em></h2>
-          <p className="sub">Não terminam nunca: servem para decidir entre duas opções. Vieram do que você disse sobre o que importa e sobre o seu legado.</p>
+          <p className="sub">{guide ? "Não terminam nunca: servem para decidir entre duas opções. Ex.: liberdade, família, coragem." : "Não terminam nunca: servem para decidir entre duas opções. Vieram do que você disse sobre o que importa e sobre o seu legado."}</p>
           <div className="stack" style={{ gap: 8 }}>
             {values.map((v, i) => <input key={i} type="text" maxLength={40} value={v} aria-label={`Valor ${i + 1}`} aria-invalid={bad("values")} onChange={(e) => setValues((x) => x.map((y, k) => (k === i ? e.target.value : y)))} />)}
           </div>
