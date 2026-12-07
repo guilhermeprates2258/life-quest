@@ -6,7 +6,7 @@ import { comebackBonus, DAILY_XP_CAP, levelFor, position, stagnation, weeklyCons
 import { evaluateTrial, nextReadiness, selfConcordance, viability, personalSlack } from "./motivation";
 import { checkQuote, filterByEvidence } from "./evidence";
 import { screen, stricter } from "./safety";
-import { counterLabel, MAX_TURNS, nextAction, fallbackQuestion, type Turn } from "./discovery";
+import { counterLabel, DISCOVERY_STEPS, MAX_TURNS, QUESTION_COUNT, nextAction, fallbackFollowUp, fallbackQuestion, type Turn } from "./discovery";
 import { nextStep, validateProfile } from "./onboarding";
 
 const flat = (v: number) => Array.from({ length: MICRO_COUNT }, () => v);
@@ -247,30 +247,44 @@ describe("safety screen", () => {
   });
 });
 
-describe("discovery flow", () => {
-  const t = (step: Turn["step"], followUp = false): Turn => ({ step, followUp, question: "?", answer: "a" });
-  it("asks the seven questions in order", () => {
+describe("discovery flow (deep analysis, Dec 2026)", () => {
+  const t = (step: Turn["step"], followUp = false, answer = "uma resposta com várias palavras"): Turn => ({ step, followUp, question: "?", answer });
+  it("asks the eleven questions in order, with the 5-year vision axis by axis", () => {
     expect(nextAction([])).toMatchObject({ kind: "ask", step: "lacuna", followUp: false });
     expect(nextAction([t("lacuna")])).toMatchObject({ kind: "ask", step: "valores" });
+    expect(QUESTION_COUNT).toBe(11);
+    expect(DISCOVERY_STEPS.slice(4, 8).map((s) => s.key)).toEqual(["visao_saude", "visao_relacoes", "visao_pessoal", "visao_profissional"]);
   });
-  it("allows at most one follow-up per question", () => {
+  it("ladders the values and the self-concordance answers (the why of the why), once", () => {
+    expect(nextAction([t("lacuna"), t("valores")])).toMatchObject({ step: "valores", followUp: true });
+    expect(nextAction([t("lacuna"), t("valores"), t("valores", true)])).toMatchObject({ step: "legado", followUp: false });
+    expect(fallbackFollowUp("valores", { vague: false })).toMatch(/importante para você/);
+    expect(fallbackFollowUp("autoconcordancia", { vague: false })).toMatch(/o que isso te daria/);
+  });
+  it("other steps get one follow-up only when the answer was vague; a vague vision is asked for a number", () => {
+    expect(nextAction([t("lacuna")], false)).toMatchObject({ step: "valores" });
     expect(nextAction([t("lacuna")], true)).toMatchObject({ step: "lacuna", followUp: true });
     expect(nextAction([t("lacuna"), t("lacuna", true)], true)).toMatchObject({ step: "valores", followUp: false });
+    expect(fallbackFollowUp("visao_saude", { vague: true })).toMatch(/número/);
+    expect(fallbackFollowUp("historico", { dontKnow: true })).toMatch(/Tudo bem não saber/);
   });
-  it("never passes 11 turns and keeps room for the main questions", () => {
-    const steps = ["lacuna", "valores", "historico", "melhor_eu", "autoconcordancia", "eu_temido", "obstaculo"] as const;
+  it("never passes 15 turns and always reaches all eleven questions", () => {
     const turns: Turn[] = [];
-    for (const s of steps) {
+    for (const s of DISCOVERY_STEPS.map((x) => x.key)) {
       turns.push(t(s));
       const a = nextAction(turns, true);
       if (a.kind === "ask" && a.followUp) turns.push(t(s, true));
     }
     expect(turns.length).toBeLessThanOrEqual(MAX_TURNS);
-    expect(new Set(turns.map((x) => x.step)).size).toBe(7);
+    expect(new Set(turns.map((x) => x.step)).size).toBe(11);
     expect(nextAction(turns)).toMatchObject({ kind: "done" });
   });
   it("shows a counter where follow-ups don't advance", () => {
-    expect(counterLabel([t("lacuna"), t("lacuna", true)])).toBe("1 de 7");
+    expect(counterLabel([t("lacuna"), t("lacuna", true)])).toBe("1 de 11");
+  });
+  it("every question has a text that cites the wheel first and the legacy question uses the person's future", () => {
+    for (const s of DISCOVERY_STEPS) expect(fallbackQuestion(s.key, flat(5).map((v, i) => (i === 3 ? 2 : v))).length).toBeGreaterThan(20);
+    expect(fallbackQuestion("legado", flat(5))).toMatch(/80 anos/);
   });
 });
 

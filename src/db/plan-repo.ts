@@ -8,13 +8,16 @@ import type { Routine } from "@/domain/capacity";
 import type { ActivityDraft, GoalDraft, VisionDraft } from "@/domain/plan";
 import { addDays, localDay, zonedInstant } from "@/domain/plan";
 import { comebackBonus, xpFor, COMEBACK_BONUS_XP, type Difficulty } from "@/domain/progression";
+import { canCheckIn, creditedMinutes, isReturn, penaltyFor, weekStart, isPenaltyKind, type Obstacle, type PenaltyKind } from "@/domain/review";
+import { cascade, firstOfMonth, milestoneRoute, monthlyDue, routeStatus, type Measurable } from "@/domain/cascade";
+import { checkWeek, weekSlots } from "@/domain/plan";
 import { microByKey } from "@/domain/taxonomy";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /* ---------------------------------------------------------------- snapshot */
 export async function planSnapshot(db: Db, userId: string) {
-  const [profile] = await db.select({ timezone: t.profiles.timezone, planConfirmedAt: t.profiles.planConfirmedAt }).from(t.profiles).where(eq(t.profiles.userId, userId));
+  const [profile] = await db.select({ timezone: t.profiles.timezone, planConfirmedAt: t.profiles.planConfirmedAt, penaltyKind: t.profiles.penaltyKind }).from(t.profiles).where(eq(t.profiles.userId, userId));
   const [vision] = await db.select().from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).orderBy(desc(t.lifeVisions.version)).limit(1);
   const fg = await db.select().from(t.focusGuard).where(eq(t.focusGuard.userId, userId));
   const [routine] = await db.select().from(t.routines).where(eq(t.routines.userId, userId));
@@ -23,6 +26,7 @@ export async function planSnapshot(db: Db, userId: string) {
   return {
     timezone: profile?.timezone ?? "America/Sao_Paulo",
     planConfirmedAt: profile?.planConfirmedAt ?? null,
+    penaltyKind: isPenaltyKind(profile?.penaltyKind) ? profile.penaltyKind : null,
     vision: vision ?? null,
     focus: fg.filter((r) => r.kind === "foco").map((r) => r.microKey),
     guard: fg.filter((r) => r.kind === "guarda").map((r) => r.microKey),
@@ -50,7 +54,7 @@ export function toRoutine(r: typeof t.routines.$inferSelect): Routine {
 export async function saveVision(db: Db, userId: string, v: VisionDraft) {
   await db.transaction(async (tx) => {
     const [last] = await tx.select({ version: t.lifeVisions.version }).from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).orderBy(desc(t.lifeVisions.version)).limit(1);
-    await tx.insert(t.lifeVisions).values({ userId, version: (last?.version ?? 0) + 1, portrait: v.portrait, identities: v.identities, values: v.values, feared: v.feared, recognition: v.recognition, plausibility: v.plausibility });
+    await tx.insert(t.lifeVisions).values({ userId, version: (last?.version ?? 0) + 1, statement: v.statement, portrait: v.portrait, identities: v.identities, values: v.values, feared: v.feared, recognition: v.recognition, plausibility: v.plausibility });
   });
 }
 
@@ -70,9 +74,15 @@ export async function saveRoutine(db: Db, userId: string, r: Routine, timezone: 
 }
 
 /** One 1-year goal per focus area: saving again replaces it. */
-export async function saveGoal(db: Db, userId: string, g: GoalDraft, sc: number) {
+export async function saveGoal(db: Db, userId: string, g: GoalDraft, sc: number, startDate: string) {
   const m = g.motives;
   const row = {
+    kind: g.kind,
+    indicator: g.indicator,
+    unit: g.unit,
+    baseline: g.baseline,
+    target: g.target,
+    quarterNotes: g.quarterNotes,
     title: g.title,
     definitionOfDone: g.definitionOfDone,
     pressuredAxes: g.pressuredAxes as AxisKey[],
@@ -87,8 +97,11 @@ export async function saveGoal(db: Db, userId: string, g: GoalDraft, sc: number)
   };
   await db.transaction(async (tx) => {
     const [existing] = await tx.select({ id: t.goals.id }).from(t.goals).where(and(eq(t.goals.userId, userId), eq(t.goals.horizonYears, 1), eq(t.goals.microKey, g.microKey))).limit(1);
-    if (existing) await tx.update(t.goals).set(row).where(and(eq(t.goals.id, existing.id), eq(t.goals.userId, userId)));
-    else await tx.insert(t.goals).values({ userId, horizonYears: 1, microKey: g.microKey, ...row });
+    /* the year starts when the goal is first written; rewriting it keeps the start so the route stays honest */
+    /* milestones keep what was already ticked; a number goal carries none */
+    const milestonesDone = g.kind === "marcos" ? sql`coalesce(${t.goals.milestonesDone}, '{f,f,f,f}'::boolean[])` : sql`null`;
+    if (existing) await tx.update(t.goals).set({ ...row, milestonesDone, startDate: sql`coalesce(${t.goals.startDate}, ${startDate}::date)` }).where(and(eq(t.goals.id, existing.id), eq(t.goals.userId, userId)));
+    else await tx.insert(t.goals).values({ userId, horizonYears: 1, microKey: g.microKey, startDate, ...row, milestonesDone: g.kind === "marcos" ? [false, false, false, false] : null });
   });
 }
 
@@ -137,6 +150,8 @@ export async function instancesBetween(db: Db | Tx, userId: string, from: Date, 
       protectsGuard: t.activities.protectsGuard,
       anchor: t.activities.anchor,
       minimumVersion: t.activities.minimumVersion,
+      doneVersion: t.activityInstances.doneVersion,
+      skipReason: t.activityInstances.skipReason,
     })
     .from(t.activityInstances)
     .innerJoin(t.activities, eq(t.activities.id, t.activityInstances.activityId))
@@ -182,10 +197,10 @@ export async function completeInstance(db: Db, userId: string, instanceId: strin
     if (inst.status !== "scheduled") return { ok: false as const, error: "Essa atividade já foi registrada." };
     const { date } = localDay(now, tz);
     const instDay = localDay(new Date(inst.start), tz).date;
-    if (instDay !== date) return { ok: false as const, error: "Só dá para registrar as atividades de hoje." };
+    if (!canCheckIn(instDay, date)) return { ok: false as const, error: "Dá para registrar só as atividades de hoje e de ontem." };
     const { from, to } = dayRange(date, tz);
 
-    await tx.update(t.activityInstances).set({ status: "done", doneAt: now }).where(eq(t.activityInstances.id, inst.id));
+    await tx.update(t.activityInstances).set({ status: "done", doneAt: now, doneVersion: version }).where(eq(t.activityInstances.id, inst.id));
 
     const doneToday = await tx
       .select({ n: sql<string>`count(*)` })
@@ -220,10 +235,14 @@ export async function completeInstance(db: Db, userId: string, instanceId: strin
   });
 }
 
-export async function skipInstance(db: Db, userId: string, instanceId: string) {
+/** "Hoje não", with the optional reason. Like the check-in, only today's and yesterday's activities. */
+export async function skipInstance(db: Db, userId: string, instanceId: string, reason: Obstacle | null, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const [inst] = await db.select({ start: sql<string>`lower(${t.activityInstances.slot})` }).from(t.activityInstances).where(and(eq(t.activityInstances.id, instanceId), eq(t.activityInstances.userId, userId)));
+  if (!inst || !canCheckIn(localDay(new Date(inst.start), tz).date, date)) return false;
   const rows = await db
     .update(t.activityInstances)
-    .set({ status: "skipped" })
+    .set({ status: "skipped", skipReason: reason })
     .where(and(eq(t.activityInstances.id, instanceId), eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "scheduled")))
     .returning({ id: t.activityInstances.id });
   return rows.length > 0;
@@ -250,4 +269,217 @@ export async function gameLife(db: Db, userId: string, tz: string) {
     if (gainedXp > 0) await tx.update(t.profiles).set({ gameXpSeen: xp }).where(eq(t.profiles.userId, userId));
     return { xp, gainedXp, weekDone: week.done, weekPlanned: week.planned };
   });
+}
+
+/* ---------------------------------------------------------------- rolling schedule */
+/** The confirmed week repeats: whenever the app is opened, the next 7 days are filled with the confirmed
+    activities that are missing (never in the past, never twice, never on top of something already there).
+    Activities added after the last confirmation wait until the week is confirmed again. */
+export async function ensureScheduled(db: Db, userId: string, now = new Date()): Promise<number> {
+  const s = await planSnapshot(db, userId);
+  if (!s.planConfirmedAt || !s.routine) return 0;
+  /* a parked goal's activities wait until it is resumed */
+  const parked = new Set(s.goals.filter((g) => g.parkedAt).map((g) => g.id));
+  const confirmed = s.activities.filter((a) => a.createdAt <= s.planConfirmedAt! && !(a.goalId && parked.has(a.goalId)));
+  if (!confirmed.length) return 0;
+  const acts = confirmed.map((a) => ({ ...a, period: a.period as "manha" | "tarde" | "noite" | "qualquer", difficulty: a.difficulty as Difficulty, anchor: a.anchor ?? "", minimumVersion: a.minimumVersion ?? "" }));
+  const { date } = localDay(now, s.timezone);
+  const slots = weekSlots(checkWeek(acts, s.routine, s.guard), date, s.timezone, now);
+  if (!slots.length) return 0;
+  return db.transaction(async (tx) => {
+    /* one scheduler per person at a time: two tabs opening the app never insert the same day twice */
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+    const existing = await tx
+      .select({ activityId: t.activityInstances.activityId, start: sql<string>`lower(${t.activityInstances.slot})`, end: sql<string>`upper(${t.activityInstances.slot})` })
+      .from(t.activityInstances)
+      .where(and(eq(t.activityInstances.userId, userId), inArray(t.activityInstances.status, ["scheduled", "done", "skipped"]), sql`upper(${t.activityInstances.slot}) > ${dayRange(date, s.timezone).from.toISOString()}::timestamptz`));
+    const have = new Set(existing.map((e) => e.activityId + "|" + localDay(new Date(e.start), s.timezone).date));
+    const busy = existing.map((e) => [new Date(e.start).getTime(), new Date(e.end).getTime()] as const);
+    const missing = slots.filter((x) => !have.has(x.activityId + "|" + localDay(x.start, s.timezone).date) && !busy.some(([a, b]) => x.start.getTime() < b && a < x.end.getTime()));
+    if (!missing.length) return 0;
+    await tx.insert(t.activityInstances).values(missing.map((x) => ({ userId, activityId: x.activityId, slot: `[${x.start.toISOString()},${x.end.toISOString()})` })));
+    return missing.length;
+  });
+}
+
+/* ---------------------------------------------------------------- check-in screen */
+/** Yesterday's and today's activities: pending ones to register, registered ones to show. */
+export async function checkinDays(db: Db, userId: string, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const yesterday = addDays(date, -1);
+  const rows = await instancesBetween(db, userId, dayRange(yesterday, tz).from, dayRange(date, tz).to);
+  const [checkin] = await db.select().from(t.checkins).where(and(eq(t.checkins.userId, userId), eq(t.checkins.day, date)));
+  const byDay = (d: string) => rows.filter((r) => localDay(r.start, tz).date === d);
+  return { date, yesterday, today: byDay(date), yesterdayItems: byDay(yesterday), reflection: checkin?.reflection ?? null };
+}
+
+/* ---------------------------------------------------------------- goals */
+/** Every 1-year goal with its real progress: credited hours, this week's consistency and its activities. */
+export async function goalsOverview(db: Db, userId: string, tz: string, now = new Date()) {
+  const s = await planSnapshot(db, userId);
+  const done = await db
+    .select({ goalId: t.activities.goalId, durationMin: t.activities.durationMin, version: t.activityInstances.doneVersion })
+    .from(t.activityInstances)
+    .innerJoin(t.activities, eq(t.activities.id, t.activityInstances.activityId))
+    .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "done")));
+  const { date } = localDay(now, tz);
+  const week = await instancesBetween(db, userId, dayRange(weekStart(date), tz).from, dayRange(addDays(weekStart(date), 6), tz).to);
+  const readings = await db.select().from(t.goalMeasurements).where(eq(t.goalMeasurements.userId, userId)).orderBy(asc(t.goalMeasurements.measuredOn), asc(t.goalMeasurements.createdAt));
+  const [lastMonthly] = await db.select().from(t.monthlyReviews).where(eq(t.monthlyReviews.userId, userId)).orderBy(desc(t.monthlyReviews.month)).limit(1);
+  const followed = s.goals.filter((g) => !g.parkedAt && (measurableOf(g) || g.kind === "marcos") && g.startDate);
+  const firstStart = followed.map((g) => g.startDate!).sort()[0] ?? null;
+  return {
+    today: date,
+    monthly: {
+      due: firstStart !== null && monthlyDue(firstStart, lastMonthly?.month ?? null, date) && lastMonthly?.month !== firstOfMonth(date),
+      last: lastMonthly ?? null,
+    },
+    vision: s.vision,
+    focus: s.focus,
+    guard: s.guard,
+    goals: s.goals.map((g) => {
+      const m = measurableOf(g);
+      const mine = readings.filter((r) => r.goalId === g.id);
+      const last = mine.at(-1);
+      const ms = g.kind === "marcos" && g.startDate ? cascade({ baseline: 0, target: 4, startDate: g.startDate }).quarters.map((q, i) => ({ label: q.label, date: q.date, text: g.quarterNotes?.[i] ?? "", done: !!g.milestonesDone?.[i] })) : null;
+      const mr = ms && g.startDate ? milestoneRoute(g.startDate, ms.map((x) => x.done), date) : null;
+      return {
+      ...g,
+      parked: !!g.parkedAt,
+      measurable: m,
+      milestones: ms,
+      readings: mine.map((r) => ({ date: r.measuredOn, value: r.value, note: r.note })),
+      current: last ? last.value : (g.baseline ?? null),
+      route: g.parkedAt ? null : m ? routeStatus(m, last ? { value: last.value, date: last.measuredOn } : null) : mr ? { route: mr.route, expected: mr.due, progress: mr.progress } : null,
+      doneMinutes: done.filter((d) => d.goalId === g.id).reduce((m, d) => m + creditedMinutes(d.durationMin, d.version), 0),
+      weekPlanned: week.filter((w) => w.goalId === g.id).length,
+      weekDone: week.filter((w) => w.goalId === g.id && w.status === "done").length,
+      activities: s.activities.filter((a) => a.goalId === g.id).map((a) => ({ id: a.id, title: a.title, durationMin: a.durationMin, days: a.days })),
+      };
+    }),
+    guardActivities: s.activities.filter((a) => a.protectsGuard).map((a) => ({ id: a.id, title: a.title, microKey: a.microKey, days: a.days })),
+  };
+}
+
+/* ---------------------------------------------------------------- the week and its review */
+export async function weekView(db: Db, userId: string, tz: string, now = new Date()) {
+  const { date } = localDay(now, tz);
+  const start = weekStart(date);
+  const rows = await instancesBetween(db, userId, dayRange(start, tz).from, dayRange(addDays(start, 6), tz).to);
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+    const d = addDays(start, i);
+    return { date: d, items: rows.filter((r) => localDay(r.start, tz).date === d) };
+  });
+  const [review] = await db.select().from(t.weeklyReviews).where(and(eq(t.weeklyReviews.userId, userId), eq(t.weeklyReviews.weekStart, start)));
+  return { today: date, weekStart: start, days, planned: rows.length, done: rows.filter((r) => r.status === "done").length, rows, review: review ?? null };
+}
+
+export async function saveWeeklyReview(
+  db: Db,
+  userId: string,
+  r: { weekStart: string; planned: number; done: number; goalId: string | null; want: number | null; ifEasy: boolean | null; obstacle: Obstacle | null; cause: number | null; agreed: boolean | null; note: string | null },
+) {
+  const row = { planned: r.planned, done: r.done, goalId: r.goalId, want: r.want, ifEasy: r.ifEasy, obstacle: r.obstacle, cause: r.cause, agreed: r.agreed, note: r.note };
+  await db.insert(t.weeklyReviews).values({ userId, weekStart: r.weekStart, ...row }).onConflictDoUpdate({ target: [t.weeklyReviews.userId, t.weeklyReviews.weekStart], set: row });
+}
+
+/* ---------------------------------------------------------------- the measurable cascade */
+export function measurableOf(g: { baseline: number | null; target: number | null; startDate: string | null; indicator: string | null }): Measurable | null {
+  return g.indicator && g.baseline !== null && g.target !== null && g.startDate ? { baseline: g.baseline, target: g.target, startDate: g.startDate } : null;
+}
+
+/** One reading of a goal's indicator. Only for the person's own measurable goals, never in the future. */
+export async function addMeasurement(db: Db, userId: string, goalId: string, value: number, date: string, note: string | null) {
+  const [g] = await db.select({ id: t.goals.id, indicator: t.goals.indicator }).from(t.goals).where(and(eq(t.goals.id, goalId), eq(t.goals.userId, userId)));
+  if (!g?.indicator) return false;
+  await db.insert(t.goalMeasurements).values({ userId, goalId, measuredOn: date, value, note });
+  return true;
+}
+
+export async function saveMonthlyReview(db: Db, userId: string, month: string, recognition: number, note: string | null) {
+  const row = { recognition, note };
+  await db.insert(t.monthlyReviews).values({ userId, month, ...row }).onConflictDoUpdate({ target: [t.monthlyReviews.userId, t.monthlyReviews.month], set: row });
+}
+
+/* ---------------------------------------------------------------- compensation */
+export async function savePenaltyKind(db: Db, userId: string, kind: PenaltyKind | null) {
+  await db.update(t.profiles).set({ penaltyKind: kind, updatedAt: new Date() }).where(eq(t.profiles.userId, userId));
+}
+
+/** Yesterday's compensation, recomputed on every visit until it is done (a late check-in of yesterday lowers it).
+    Nothing before the plan was confirmed, nothing without a chosen kind, nothing on a heavy day. */
+export async function yesterdayPenalty(db: Db, userId: string, tz: string, now = new Date()) {
+  const s = await planSnapshot(db, userId);
+  const { date } = localDay(now, tz);
+  const day = addDays(date, -1);
+  if (!s.penaltyKind || !s.planConfirmedAt || localDay(s.planConfirmedAt, tz).date > day) return null;
+  const [row] = await db.select().from(t.penalties).where(and(eq(t.penalties.userId, userId), eq(t.penalties.day, day)));
+  if (row?.doneAt) return { ...row, done: true, welcome: false as const };
+  /* coming back after two or more silent days is welcomed, never billed */
+  const startOf = sql<Date>`lower(${t.activityInstances.slot})`.mapWith((v: string | Date) => new Date(v));
+  const [last] = await db.select({ start: startOf }).from(t.activityInstances)
+    .where(and(eq(t.activityInstances.userId, userId), inArray(t.activityInstances.status, ["done", "skipped"]), sql`lower(${t.activityInstances.slot}) < ${dayRange(day, tz).to}`))
+    .orderBy(desc(sql`lower(${t.activityInstances.slot})`)).limit(1);
+  const lastActive = [last ? localDay(last.start, tz).date : "", localDay(s.planConfirmedAt, tz).date].sort().at(-1)!;
+  if (isReturn(lastActive, day)) {
+    if (row) await db.delete(t.penalties).where(and(eq(t.penalties.userId, userId), eq(t.penalties.day, day)));
+    return { welcome: true as const };
+  }
+  const items = await instancesBetween(db, userId, dayRange(day, tz).from, dayRange(day, tz).to);
+  const missed = items.filter((i) => i.status !== "done").length;
+  const heavy = items.some((i) => i.skipReason === "vida_pesada");
+  const kind = (row && isPenaltyKind(row.kind) ? row.kind : s.penaltyKind) as PenaltyKind;
+  const amount = penaltyFor(missed, kind, heavy);
+  if (amount === 0) {
+    if (row) await db.delete(t.penalties).where(and(eq(t.penalties.userId, userId), eq(t.penalties.day, day)));
+    return null;
+  }
+  const values = { kind, missed, amount };
+  const [saved] = await db.insert(t.penalties).values({ userId, day, ...values }).onConflictDoUpdate({ target: [t.penalties.userId, t.penalties.day], set: values }).returning();
+  return { ...saved!, done: false, welcome: false as const };
+}
+
+export async function completePenalty(db: Db, userId: string, day: string) {
+  const rows = await db.update(t.penalties).set({ doneAt: new Date() }).where(and(eq(t.penalties.userId, userId), eq(t.penalties.day, day), sql`${t.penalties.doneAt} is null`)).returning({ day: t.penalties.day });
+  return rows.length > 0;
+}
+
+/* ---------------------------------------------------------------- milestones, decisions, parking, pulses */
+export async function setMilestone(db: Db, userId: string, goalId: string, index: number, done: boolean) {
+  if (!Number.isInteger(index) || index < 0 || index > 3) return false;
+  const r = await db.execute(sql`update goals set milestones_done[${index + 1}] = ${done} where id = ${goalId} and user_id = ${userId} and kind = 'marcos' returning id`);
+  return (r.rowCount ?? r.rows?.length ?? 0) > 0;
+}
+
+export type Decision = "manter" | "ajustar" | "estacionar" | "retomar";
+
+/** Records what the person decided about a goal. Parking stops its future activities (nothing is deleted, the
+    history stays); resuming lets the scheduler fill the week again. */
+export async function decideGoal(db: Db, userId: string, goalId: string, decision: Decision, date: string, route: string | null, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const [g] = await tx.select({ id: t.goals.id }).from(t.goals).where(and(eq(t.goals.id, goalId), eq(t.goals.userId, userId)));
+    if (!g) return false;
+    await tx.insert(t.goalDecisions).values({ userId, goalId, decidedOn: date, decision, route });
+    if (decision === "estacionar") {
+      await tx.update(t.goals).set({ parkedAt: now }).where(eq(t.goals.id, goalId));
+      const acts = await tx.select({ id: t.activities.id }).from(t.activities).where(and(eq(t.activities.userId, userId), eq(t.activities.goalId, goalId)));
+      if (acts.length)
+        await tx
+          .update(t.activityInstances)
+          .set({ status: "cancelled" })
+          .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "scheduled"), inArray(t.activityInstances.activityId, acts.map((a) => a.id)), sql`lower(${t.activityInstances.slot}) >= ${now}`));
+    }
+    if (decision === "retomar") await tx.update(t.goals).set({ parkedAt: null }).where(eq(t.goals.id, goalId));
+    return true;
+  });
+}
+
+export type PulseMoment = "inicio" | "visao" | "mensal";
+export async function savePulse(db: Db, userId: string, moment: PulseMoment, value: number) {
+  await db.insert(t.pulses).values({ userId, question: "clareza", moment, value });
+}
+
+export async function hasPulse(db: Db, userId: string, moment: PulseMoment) {
+  const [r] = await db.select({ id: t.pulses.id }).from(t.pulses).where(and(eq(t.pulses.userId, userId), eq(t.pulses.moment, moment))).limit(1);
+  return !!r;
 }

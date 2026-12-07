@@ -18,7 +18,7 @@ export const config = {
   matcher: [
     {
       /* the game, the art and the export set their own headers */
-      source: "/((?!_next/static|_next/image|favicon.ico|jogo|arte/|conta/exportar).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|icons/|fontes/|jogo|arte/|conta/exportar).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

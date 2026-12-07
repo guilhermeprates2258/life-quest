@@ -9,20 +9,29 @@ import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
 import "@fontsource/inter/latin-600.css";
 import "./globals.css";
+import { RegisterSW } from "@/components/RegisterSW";
 
 export const metadata: Metadata = {
   title: "Life Quest",
   description: "Seu herói só avança quando a sua vida real avança.",
+  applicationName: "Life Quest",
+  appleWebApp: { capable: true, title: "Life Quest", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icons/favicon-64.png", apple: "/icons/apple-touch-icon.png" },
+  formatDetection: { telephone: false },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#070a16" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#070a16", viewportFit: "cover" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   /* reading the request makes every page render per request, so each one gets the nonce set in src/proxy.ts */
   await headers();
   return (
     <html lang="pt-BR">
-      <body>{children}</body>
+      <body>
+        {children}
+        <div className="rotate" aria-hidden="true">Gire o celular: o Life Quest é usado em pé.</div>
+        <RegisterSW />
+      </body>
     </html>
   );
 }

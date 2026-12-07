@@ -452,6 +452,8 @@ async function boot2() {
   lab.remove();
   log('Bom dia. O herói vai saquear o mercado antes que a horda volte.', 'sys');
   lifeApply();
+  /* phones: the hint speaks of touch, not of keys */
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { const hn = document.querySelector('.hint'); if (hn) hn.textContent = 'Arraste para olhar a cidade · toque no herói para o inventário'; }
   updateWeek(); updateHUD();
   A.last = performance.now();
   requestAnimationFrame(loop);

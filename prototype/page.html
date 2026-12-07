@@ -395,6 +395,23 @@ input[type=range] { width: 100%; accent-color: var(--amber); }
 .note b { color: var(--fg); font-weight: 600; }
 button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { #cv, .equip { transition: none; } .toast.in { animation: none; } }
+
+/* ---------------------------------------------------------------- inside the app (World tab, phone held upright) */
+body.in-app { padding: 0 0 env(safe-area-inset-bottom); font-size: 14px; }
+.in-app .app { gap: 10px; }
+.in-app .top { padding: 10px 12px 0; }
+.in-app .top h1 { font-size: 18px; }
+.in-app .top h1 small { display: inline; font-size: 12px; }
+.in-app .top p { display: none; }
+.in-app .main { gap: 10px; }
+.in-app .stage { height: calc(100dvh - 120px); min-height: 380px; border-left: 0; border-right: 0; border-radius: 0; }
+.in-app .side { padding: 0 12px 16px; }
+.in-app #cv { touch-action: none; }
+.in-app .hud { flex-wrap: wrap; gap: 4px; }
+.in-app .hud .pill { display: none; font-size: 11px; padding: 5px 7px 4px; }
+.in-app .hud #lifeLv:not([hidden]), .in-app .hud #threat, .in-app .hud .coin-pill, .in-app .hud .hp-pill { display: inline-flex; }
+.in-app .inv-btn kbd { display: none; }
+.in-app .hint { right: 10px; text-align: center; }
 </style>
 
 <div class="app">

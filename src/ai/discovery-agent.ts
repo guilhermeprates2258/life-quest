@@ -62,7 +62,9 @@ export function userPrompt(turns: readonly Turn[], next: { step: DiscoveryStep; 
 }
 
 const STEP_COMPONENT: Record<DiscoveryStep, (typeof COMPONENTS)[number]> = {
-  lacuna: "prioridades", valores: "valores", historico: "evitar", melhor_eu: "construir", autoconcordancia: "valores", eu_temido: "evitar", obstaculo: "sacrificios",
+  lacuna: "prioridades", valores: "valores", legado: "valores", historico: "evitar",
+  visao_saude: "construir", visao_relacoes: "construir", visao_pessoal: "construir", visao_profissional: "construir",
+  autoconcordancia: "valores", eu_temido: "evitar", obstaculo: "sacrificios",
 };
 
 function safetyFromModel(out: DiscoveryOutput | null): SafetyLevel {
@@ -121,7 +123,7 @@ export async function discoveryTurn(provider: LlmProvider | null, scores: Scores
   if (action.kind === "ask") {
     const modelAskedSameKind = out && probe.kind === "ask" && action.step === probe.step && !action.followUp;
     if (modelAskedSameKind) question = out!.question;
-    else question = action.followUp ? fallbackFollowUp(action.step, dontKnow) : fallbackQuestion(action.step, scores, importance);
+    else question = action.followUp ? fallbackFollowUp(action.step, { dontKnow, vague }) : fallbackQuestion(action.step, scores, importance);
     /* the first question is always the anchored one built by code: it must cite the person's real numbers */
     if (action.step === "lacuna" && !action.followUp) question = fallbackQuestion("lacuna", scores, importance);
   }

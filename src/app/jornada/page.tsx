@@ -10,6 +10,7 @@ import { signOut } from "@/app/actions";
 import { redirect } from "next/navigation";
 import { planSnapshot } from "@/db/plan-repo";
 import { planStep } from "@/domain/plan";
+import { aiEnabled } from "@/ai/provider";
 
 export const metadata = { title: "Sua jornada · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export default async function Page() {
           {ONBOARDING_STEPS.map((x, i) => <li key={x.key} data-st={i < idx ? "done" : i === idx ? "now" : "next"} />)}
         </ol>
       )}
-      {step === "acordo" && <Agreement />}
+      {step === "acordo" && <Agreement ai={aiEnabled()} />}
       {step === "perfil" && <Profile />}
       {step === "heroi" && <HeroStep suggestedName={(s.displayName ?? "").split(" ")[0] ?? ""} />}
       {step === "roda" && <WheelStep initial={s.scores ?? null} />}
