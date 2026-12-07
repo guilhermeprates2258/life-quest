@@ -7,6 +7,7 @@ import type { Readiness } from "./motivation";
 export const ONBOARDING_STEPS = [
   { key: "acordo", label: "Acordo", minutes: 0.3 },
   { key: "perfil", label: "Você", minutes: 0.5 },
+  { key: "visao", label: "Visão", minutes: 6 },
   { key: "heroi", label: "Herói", minutes: 1.5 },
   { key: "roda", label: "Roda", minutes: 2 },
   { key: "importancia", label: "Importância", minutes: 0.7 },
@@ -20,6 +21,8 @@ export interface OnboardingSnapshot {
   displayName: string | null;
   birthYear: number | null;
   hero: { model: string; name: string } | null;
+  /** the 5-year Life Vision exists (the first thing built after the profile) */
+  hasVision?: boolean;
   scores: readonly (number | null)[] | null;
   importance: readonly string[] | null;
   readiness: Readiness | null;
@@ -29,6 +32,9 @@ export interface OnboardingSnapshot {
 export function nextStep(s: OnboardingSnapshot): OnboardingStep {
   if (!s.agreedAt) return "acordo";
   if (!s.displayName || !s.birthYear) return "perfil";
+  /* first access is short: the Life Vision and the hero, then the world. The wheel and the questions come when the
+     person chooses to build the plan (a vision written before this change counts as done: hasVision undefined). */
+  if (s.hasVision === false) return "visao";
   if (!s.hero) return "heroi";
   if (!s.scores || s.scores.length !== MICRO_COUNT || s.scores.some((v) => v === null)) return "roda";
   if (!s.importance) return "importancia";
@@ -49,4 +55,10 @@ export function validateProfile(name: string, birthYear: number, now = new Date(
 
 export function validateImportance(keys: readonly string[], known: (k: string) => boolean): boolean {
   return keys.length <= MAX_IMPORTANCE_MARKS && new Set(keys).size === keys.length && keys.every(known);
+}
+
+/** The first part of the onboarding (vision and hero) is done: the world can open. */
+export function firstPartDone(s: OnboardingSnapshot): boolean {
+  const n = nextStep(s);
+  return n !== "acordo" && n !== "perfil" && n !== "visao" && n !== "heroi";
 }

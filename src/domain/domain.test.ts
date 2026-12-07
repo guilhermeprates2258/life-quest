@@ -293,6 +293,9 @@ describe("onboarding", () => {
   it("resumes at the first missing step", () => {
     expect(nextStep(empty)).toBe("acordo");
     expect(nextStep({ ...empty, agreedAt: new Date() })).toBe("perfil");
+    /* first access: the vision right after the profile, then the hero */
+    expect(nextStep({ ...empty, agreedAt: new Date(), displayName: "Gui", birthYear: 1995, hasVision: false })).toBe("visao");
+    expect(nextStep({ ...empty, agreedAt: new Date(), displayName: "Gui", birthYear: 1995, hasVision: true })).toBe("heroi");
     const partialWheel = [...flat(5).slice(1), null];
     expect(nextStep({ ...empty, agreedAt: new Date(), displayName: "Gui", birthYear: 1995, hero: { model: "m", name: "Gui" }, scores: partialWheel })).toBe("roda");
     expect(nextStep({ ...empty, agreedAt: new Date(), displayName: "Gui", birthYear: 1995, hero: { model: "m", name: "Gui" }, scores: flat(5), importance: [], readiness: "decidido", discoveryDone: true })).toBe("concluido");

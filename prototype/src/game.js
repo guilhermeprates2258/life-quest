@@ -47,7 +47,7 @@ const G = {
   hitPause: 0, shake: 0, onLog: null, onToast: null, onChange: null,
 };
 const SPEED = { walk: 1.0, run: 2.6, carry: 1.25 };
-function need() { return Math.ceil(G.week.planned * 0.7); }
+function need() { return Math.max(1, Math.ceil(G.week.planned * 0.7)); }
 function ratio() { return Math.min(1, G.week.done / need()); }
 function budget() { return ratio() >= 1 ? 99 : Math.floor(G.threat.total * ratio()); }
 function log(msg, kind) { const e = { t: fmtClock(G.clock), msg, kind }; G.log.unshift(e); if (G.log.length > 40) G.log.pop(); G.onLog && G.onLog(e); }

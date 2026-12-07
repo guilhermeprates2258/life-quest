@@ -6,6 +6,8 @@ import { nextStep, ONBOARDING_STEPS } from "@/domain/onboarding";
 import { axisAverages, readPatterns, extremes } from "@/domain/wheel";
 import { AXES, AXIS_KEYS, MICROS } from "@/domain/taxonomy";
 import { Agreement, Profile, HeroStep, WheelStep, ImportanceStep, ReadinessStep, DiscoveryStep } from "./steps";
+import { VisionStep } from "@/app/plano/steps";
+import { PartTwo } from "./part-two";
 import { signOut } from "@/app/actions";
 import { redirect } from "next/navigation";
 import { planSnapshot } from "@/db/plan-repo";
@@ -35,8 +37,9 @@ export default async function Page() {
       )}
       {step === "acordo" && <Agreement ai={aiEnabled()} />}
       {step === "perfil" && <Profile />}
+      {step === "visao" && <VisionStep guide seed={{ portrait: "", values: [], feared: "" }} quotes={[]} doneHref="/jornada" />}
       {step === "heroi" && <HeroStep suggestedName={(s.displayName ?? "").split(" ")[0] ?? ""} />}
-      {step === "roda" && <WheelStep initial={s.scores ?? null} />}
+      {step === "roda" && (s.scores ? <WheelStep initial={s.scores} /> : <PartTwo><WheelStep initial={null} /></PartTwo>)}
       {step === "importancia" && <ImportanceStep scores={s.scores as number[]} />}
       {step === "prontidao" && <ReadinessStep />}
       {step === "descoberta" && <DiscoveryStep />}
@@ -68,17 +71,16 @@ function Done({ s }: { s: Awaited<ReturnType<typeof onboardingSnapshot>> }) {
         <div className="panel">
           <span className="kicker">Uma hipótese, não um rótulo</span>
           <p className="lead">{patterns[0].question}</p>
-          <p className="small">Vamos usar isso na construção da sua visão. Você confirma ou corrige.</p>
+          <p className="small">Vamos usar isso na escolha do foco e das metas. Você confirma ou corrige.</p>
         </div>
       )}
       <ol className="small">
-        <li>Visão de vida, com as suas palavras</li>
         <li>Foco e linha de guarda</li>
         <li>Metas de 1 ano, cada uma com o seu preço</li>
         <li>Plano semanal que cabe no tempo que você tem</li>
       </ol>
       <Link className="btn" href="/plano">Montar meu plano</Link>
-      <a className="btn ghost" href="/jogo">Ver meu herói no mundo</a>
+      <Link className="btn ghost" href="/heroi">Ver meu herói no mundo</Link>
       <form action={signOut}><button className="btn ghost">Sair</button></form>
     </>
   );

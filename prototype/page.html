@@ -412,11 +412,80 @@ body.in-app { padding: 0 0 env(safe-area-inset-bottom); font-size: 14px; }
 .in-app .hud #lifeLv:not([hidden]), .in-app .hud #threat, .in-app .hud .coin-pill, .in-app .hud .hp-pill { display: inline-flex; }
 .in-app .inv-btn kbd { display: none; }
 .in-app .hint { right: 10px; text-align: center; }
+
+/* ---- app additions: menu, arrival, presentation, scenarios, map places, shop, forge, chests */
+.hint { display: none; }
+.hint.show { display: block; z-index: 6; top: 88px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); font-size: 13px; padding: 8px 12px; color: var(--fg); background: rgba(13,16,22,.92); border: 1px solid var(--amber); animation: hintPulse 1.2s ease-in-out infinite; }
+@keyframes hintPulse { 50% { box-shadow: 0 0 0 3px rgba(242,178,74,.35); } }
+.menu-btn { position: absolute; top: 46px; right: 10px; font: 600 13px/1 var(--display); letter-spacing: .04em; color: var(--fg); background: rgba(21, 26, 34, .92); border: 1px solid #586379; border-bottom-width: 3px; border-radius: 3px; padding: 7px 10px 6px; cursor: pointer; z-index: 2; }
+.stage.zoomed .menu-btn { opacity: 0; pointer-events: none; }
+.menu { position: fixed; inset: 0; z-index: 20; background: rgba(9, 11, 16, .98); overflow: auto; padding: 14px max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left)); display: grid; align-content: start; gap: 12px; }
+.menu[hidden] { display: none; }
+.menu-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.menu-head h2 { margin: 0; font: 700 22px var(--display); }
+.menu-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.menu-tabs button { font: 600 13px var(--display); color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 8px 11px; cursor: pointer; }
+.menu-tabs button[aria-selected="true"] { color: var(--amber-ink); background: var(--amber); border-color: #9a6a24; }
+.menu-p { display: grid; gap: 10px; max-width: 760px; }
+.menu-p[hidden] { display: none; }
+.menu .wk { margin: 0; display: flex; justify-content: space-between; gap: 8px; }
+.menu .credits { font-size: 11.5px; line-height: 1.5; }
+.scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.scene-card { position: relative; display: grid; gap: 4px; text-align: left; min-height: 120px; padding: 14px; border: 1px solid var(--line); border-radius: 4px; background: linear-gradient(180deg, #1b212b, #121720); color: var(--fg); font: 400 13px var(--body); cursor: pointer; }
+.scene-card b { font: 700 17px var(--display); }
+.scene-card small { color: var(--muted); }
+.scene-card .st { margin-top: auto; font: 600 12px var(--display); color: var(--amber); }
+.scene-card[data-on="true"] { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
+.scene-card:disabled { cursor: default; }
+.scene-card:disabled:not([data-on="true"]):not([data-locked]) { opacity: .7; }
+.scene-card[data-locked] { background: #050608; border-color: #1c2029; color: #5d6472; place-items: center; text-align: center; }
+.scene-card[data-locked] b { color: #7b8292; }
+.scene-card .lock { width: 26px; height: 26px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Cpath fill='%237b8292' d='M4 1h5v1h1v3h1v7H2V5h1V2h1zM5 2v3h3V2zM6 7v3h1V7z'/%3E%3C/svg%3E"); image-rendering: pixelated; }
+.pois { display: grid; gap: 6px; }
+.poi { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--fg); cursor: pointer; font: 400 13px var(--body); }
+.poi b { display: block; font: 600 14px var(--display); }
+.poi small { color: var(--muted); }
+.poi i { width: 12px; height: 12px; border-radius: 50%; background: #ebe6da; }
+.poi[data-k="shop"] i { border-radius: 2px; background: var(--amber); }
+.poi[data-k="base"] i { border-radius: 2px; background: var(--ok); }
+.poi[data-k="npc"] i { background: #63e6ff; }
+.cine { position: absolute; inset: 0; z-index: 8; background: #000; display: grid; place-content: center; text-align: center; padding: 20px; opacity: 1; transition: opacity 600ms ease; }
+.cine[hidden] { display: none; }
+.cine.out { opacity: 0; }
+.cine-title { margin: 0; font: 700 clamp(22px, 7vw, 40px)/1.15 var(--display); letter-spacing: .12em; color: #f4efe4; min-height: 1.2em; }
+.cine-title::after { content: "_"; animation: blink 0.8s steps(1) infinite; color: var(--amber); }
+.cine-sub { margin: 10px 0 0; font: 400 14px var(--display); color: var(--muted); min-height: 1.4em; letter-spacing: .06em; }
+@keyframes blink { 50% { opacity: 0; } }
+.tut { position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; padding: 10px; pointer-events: none; }
+.tut[hidden] { display: none; }
+.tut-box { pointer-events: auto; max-width: 560px; margin: 0 auto; display: grid; gap: 8px; padding: 12px 14px; background: rgba(13,16,22,.96); border: 2px solid var(--amber); border-radius: 4px; box-shadow: 0 4px 0 #8a5a1c; }
+.tut-who { font: 700 13px var(--display); letter-spacing: .08em; color: var(--amber); text-transform: uppercase; }
+.tut-box p { margin: 0; font: 400 15px/1.45 var(--body); color: var(--fg); }
+.tut-acts { display: flex; align-items: center; gap: 8px; }
+.tut-n { margin-right: auto; font: 400 12px var(--display); color: var(--muted); }
+.in-app .tut { bottom: 0; }
+.in-app .toast { top: 92px; }
+.shop .note { margin: 0 0 8px; }
+.offer.infuse { border-left-color: var(--ic); }
+.offer.infuse b { color: var(--ic); }
+.pips { display: inline-flex; gap: 3px; margin-top: 3px; }
+.pips i { width: 10px; height: 10px; border: 1px solid var(--ic, #9ba3b1); background: transparent; }
+.pips i[data-on="true"] { background: var(--ic, #9ba3b1); }
+.chest-pop { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 6px 0 10px; }
+.chest-pop p { margin: 0; max-width: 40ch; }
+.chest-pop .acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.chest-pic { width: 96px; height: 96px; background-size: 384px 96px; background-position: -192px 0; image-rendering: pixelated; animation: chestShake 0.9s ease-in-out infinite; }
+.chest-pic.open { animation: chestPop 0.5s ease-out 1; }
+@keyframes chestShake { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(-6deg); } 80% { transform: rotate(5deg); } 90% { transform: rotate(-3deg); } }
+@keyframes chestPop { 0% { transform: scale(.8); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.in-app .stage { height: calc(100dvh - 44px); }
+.in-app .side { display: none; }
+@media (prefers-reduced-motion: reduce) { .chest-pic, .hint.show, .cine-title::after { animation: none; } .cine { transition: none; } }
 </style>
 
 <div class="app">
   <header class="top">
-    <h1>Apocalipse Zumbi <small>Etapa 3 · O Hospital · Semana 5</small></h1>
+    <h1><span id="sceneTitle">Apocalipse Zumbi</span> <small id="sceneSub">A cidade e o refúgio</small></h1>
     <p>O herói vive sozinho no refúgio. Você só interfere pelo que faz na vida real. <button class="linkbtn" type="button" id="onbReplay">Rever a abertura</button></p>
   </header>
 
@@ -438,9 +507,18 @@ body.in-app { padding: 0 0 env(safe-area-inset-bottom); font-size: 14px; }
       <div class="scenebar" id="sceneBar" hidden><b>Forja do Bruno</b><button class="btn primary" type="button" id="forgeShop">Ver armas</button><button class="btn" type="button" id="forgeOut">Sair da forja</button></div>
       <div class="modal" id="modal" role="dialog" aria-modal="true" hidden></div>
       <div class="loading" id="loading">Montando o refúgio…</div>
-      <div class="hint">Arraste para olhar a cidade · clique no herói ou aperte I para o inventário</div>
+      <div class="hint" id="hint">Arraste para olhar a cidade · clique no herói ou aperte I para o inventário</div>
+      <div class="cine" id="cine" hidden aria-live="polite"><p class="cine-title" id="cineTitle"></p><p class="cine-sub" id="cineSub"></p></div>
+      <div class="tut" id="tut" hidden role="dialog" aria-label="Como funciona o mundo">
+        <div class="tut-box">
+          <b class="tut-who" id="tutWho"></b>
+          <p id="tutText"></p>
+          <div class="tut-acts"><span class="tut-n" id="tutN"></span><button class="btn" type="button" id="tutSkip">Pular</button><button class="btn primary" type="button" id="tutNext">Continuar</button></div>
+        </div>
+      </div>
 
       <button class="inv-btn" id="invBtn" type="button" aria-label="Abrir o inventário (tecla I)">Inventário <kbd>I</kbd></button>
+      <button class="menu-btn" id="menuBtn" type="button" aria-haspopup="dialog" aria-controls="menu">Menu</button>
       <button class="follow-btn" id="followBtn" type="button" hidden>Seguir o herói</button>
 
       <div class="equip" id="equip" hidden role="dialog" aria-label="Inventário do herói">
@@ -476,45 +554,49 @@ body.in-app { padding: 0 0 env(safe-area-inset-bottom); font-size: 14px; }
       </div>
     </section>
 
-    <aside class="side">
-      <div class="card pen" id="penCard" hidden>
-        <h2>Penalidade de revive</h2>
-        <p class="note">O herói caiu e voltou. Para compensar, um pequeno desafio para você hoje:</p>
-        <ul class="pens" id="pens"></ul>
+    <div class="menu" id="menu" hidden role="dialog" aria-modal="true" aria-label="Menu do mundo">
+      <div class="menu-head"><h2>Menu</h2><button class="btn" type="button" id="menuClose">Voltar ao mundo</button></div>
+      <div class="menu-tabs" role="tablist">
+        <button type="button" role="tab" data-mt="semana" aria-selected="true">Semana</button>
+        <button type="button" role="tab" data-mt="cenarios" aria-selected="false">Cenários</button>
+        <button type="button" role="tab" data-mt="mapa" aria-selected="false">Mapa</button>
+        <button type="button" role="tab" data-mt="diario" aria-selected="false">Diário</button>
+        <button type="button" role="tab" data-mt="sobre" aria-selected="false">Sobre</button>
       </div>
-      <div class="card">
-        <h2>Ameaça da semana · <span id="threatName">A Horda</span></h2>
-        <div class="slider">
-          <label for="done">Atividades concluídas esta semana <output id="doneOut">8 de 10</output></label>
-          <input type="range" id="done" min="0" max="10" step="1" value="8">
+      <section class="menu-p" data-mp="semana">
+        <div class="card pen" id="penCard" hidden>
+          <h2>Penalidade de revive</h2>
+          <p class="note">O herói caiu e voltou. Para compensar, um pequeno desafio para você hoje:</p>
+          <ul class="pens" id="pens"></ul>
         </div>
-        <div class="meter" aria-hidden="true"><div class="fill" id="meterFill"></div><div class="need" id="meterNeed"></div></div>
-        <div class="nums"><span>Defesa <b id="defNum">8</b></span><span class="thr">Ameaça <b id="thrNum">7</b> (70% do plano)</span></div>
-        <p class="verdict" id="verdict">Defesa passa da ameaça: o herói segura o portão.</p>
-        <div class="btns">
-          <button class="btn primary" id="retry" type="button">Chamar a próxima horda</button>
-          <button class="btn" id="equipBtn" type="button">Inventário</button>
+        <div class="card">
+          <h2>Ameaça da semana · <span id="threatName">A Horda</span></h2>
+          <p class="wk">Atividades concluídas esta semana <output id="doneOut">0 de 0</output></p>
+          <div class="meter" aria-hidden="true"><div class="fill" id="meterFill"></div><div class="need" id="meterNeed"></div></div>
+          <div class="nums"><span>Defesa <b id="defNum">0</b></span><span class="thr">Ameaça <b id="thrNum">0</b> (70% do plano)</span></div>
+          <p class="verdict" id="verdict"></p>
+          <p class="note">Os números vêm dos seus check-ins na vida real. Cada atividade concluída é um ponto de defesa.</p>
         </div>
-        <div class="row2"><span>Cenário</span>
-          <span class="seg"><button type="button" data-scene="city" aria-pressed="true">Cidade</button><button type="button" data-scene="forest" aria-pressed="false">Ruínas</button></span>
-        </div>
-        <p class="note" id="sceneNote" hidden>Segundo cenário, em construção. A oeste fica o reino: mercado (clique na Lia para comprar), forja (clique no Bruno ou na casa para entrar) e o baú do acampamento para guardar itens. A guerra usa as mesmas atividades da semana: 10 soldados e você contra 20 goblins e o brutamontes. A cidade fica pausada enquanto você está aqui.</p>
-        <div class="row2"><span>Velocidade do dia</span>
-          <span class="seg"><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="4" aria-pressed="false">4×</button><button type="button" data-speed="12" aria-pressed="false">12×</button></span>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Mapa</h2>
-        <canvas id="mini" class="mini" width="576" height="300" aria-label="Mapa da cidade; clique para olhar um lugar"></canvas>
-      </div>
-      <div class="card">
-        <h2>Diário do herói</h2>
+      </section>
+      <section class="menu-p" data-mp="cenarios" hidden>
+        <p class="note" id="sceneRule"></p>
+        <div class="scenes" id="scenes"></div>
+      </section>
+      <section class="menu-p" data-mp="mapa" hidden>
+        <canvas id="mini" class="mini" width="576" height="300" aria-label="Mapa do cenário; toque para olhar um lugar"></canvas>
+        <div class="pois" id="pois"></div>
+      </section>
+      <section class="menu-p" data-mp="diario" hidden>
         <ul class="feed" id="feed" aria-live="polite"></ul>
-      </div>
-    </aside>
+      </section>
+      <section class="menu-p" data-mp="sobre" hidden>
+        <button class="btn" type="button" id="tutAgain">Ver a apresentação de novo</button>
+        <p class="note credits" id="credits"></p>
+      </section>
+    </div>
   </div>
 
-  <p class="note"><b>Protótipo de arte e de ritmo.</b> Tudo em isométrico: rotina, batalha e a câmera de perto ao abrir o herói. A Guerreira é feita sobre o sprite “Warrior”, de Clembod, e o Aventureiro sobre o “FREE Adventurer 2D Pixel Art”, com 4 direções; cores, cabelos e itens são modificações nossas. Árvores, arbustos, pedras e objetos: “Pixel Art Top Down – Basic”, de Cainos. Chamas: “Pixel Fire Asset Pack”, de devkidd. Cavaleiro e Soldado: “Hero Knight” e “Medieval Warrior Pack 3” (CC0), com lanterna, lenço e cores nossas. Ruínas e árvores: “Resurrected RPG” e a demo “Ancient Ruins” do EPIC RPG World; painéis e antena: amostras isométricas. Ícones de itens: packs de armas, armaduras, armas de fogo e acampamento da pasta de itens, “nature free” e ícones desenhados aqui. Criaturas: Tiny Swords (goblins e ovelhas), Tiny RPG (demônio e brutamontes), EPIC RPG World (mercadora e criatura), FREE Blacksmith (ferreiro). Molduras de interface: UI Bundle. Reino das Ruínas (pacotes de 18/11): “Isometric Strategy” (CC BY 4.0: castelo, muralhas, torres, portões, paliçada, torres de vigia, moinho, tendas e pinheiros), o tileset de blocos de grama enviado (paredes de terra e grama do planalto), “Pixel Isometric 16x16” (casas, torre e carroças, paredes recoloridas), “The Fan-tasy Tileset” (poço, barris, feno, bancos, árvores), “Medieval Doors &amp; Gates”, de 4Filch (lampiões e placas), “Top Down Garden Castle”, de heosphorus (árvores, pedras e arbustos), Tiny Swords Free Pack (quartel, arqueria, torres, mosteiro, lanceiros, lenhadores e monge) e “Spear Goblin” (o exército goblin e as sentinelas). Uso acadêmico, sem fins lucrativos. Os zumbis ainda usam o modelo antigo. Metas, nível e atributos são exemplos.</p>
+  <p class="note" id="creditsSrc" hidden><b>Protótipo de arte e de ritmo.</b> Tudo em isométrico: rotina, batalha e a câmera de perto ao abrir o herói. A Guerreira é feita sobre o sprite “Warrior”, de Clembod, e o Aventureiro sobre o “FREE Adventurer 2D Pixel Art”, com 4 direções; cores, cabelos e itens são modificações nossas. Árvores, arbustos, pedras e objetos: “Pixel Art Top Down – Basic”, de Cainos. Chamas: “Pixel Fire Asset Pack”, de devkidd. Cavaleiro e Soldado: “Hero Knight” e “Medieval Warrior Pack 3” (CC0), com lanterna, lenço e cores nossas. Ruínas e árvores: “Resurrected RPG” e a demo “Ancient Ruins” do EPIC RPG World; painéis e antena: amostras isométricas. Ícones de itens: packs de armas, armaduras, armas de fogo e acampamento da pasta de itens, “nature free” e ícones desenhados aqui. Criaturas: Tiny Swords (goblins e ovelhas), Tiny RPG (demônio e brutamontes), EPIC RPG World (mercadora e criatura), FREE Blacksmith (ferreiro). Molduras de interface: UI Bundle. Reino das Ruínas (pacotes de 18/11): “Isometric Strategy” (CC BY 4.0: castelo, muralhas, torres, portões, paliçada, torres de vigia, moinho, tendas e pinheiros), o tileset de blocos de grama enviado (paredes de terra e grama do planalto), “Pixel Isometric 16x16” (casas, torre e carroças, paredes recoloridas), “The Fan-tasy Tileset” (poço, barris, feno, bancos, árvores), “Medieval Doors &amp; Gates”, de 4Filch (lampiões e placas), “Top Down Garden Castle”, de heosphorus (árvores, pedras e arbustos), Tiny Swords Free Pack (quartel, arqueria, torres, mosteiro, lanceiros, lenhadores e monge) e “Spear Goblin” (o exército goblin e as sentinelas). Uso acadêmico, sem fins lucrativos. Os zumbis ainda usam o modelo antigo. Metas, nível e atributos são exemplos.</p>
 </div>
 
 

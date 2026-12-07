@@ -124,3 +124,27 @@ export function penaltyText(kind: PenaltyKind, amount: number): string {
   if (kind === "agua") return `beber +${amount >= 1000 ? `${(amount / 1000).toFixed(amount % 1000 ? 2 : 0).replace(".", ",")} L` : `${amount} mL`} de água além do seu normal`;
   return `caminhar +${amount.toLocaleString("pt-BR")} passos além do seu normal`;
 }
+
+/** Which week a review looks at. Early in the week (Sunday to Tuesday) it is the week that just ended, so a review on
+    the default day, Sunday, is about the seven days that were actually lived, not the one that just began. */
+export function reviewWeekAnchor(day: string): string {
+  const wd = new Date(day + "T12:00:00Z").getUTCDay();
+  return wd <= 2 ? weekStart(addDaysIso(day, -7)) : weekStart(day);
+}
+
+/** The person's review window: it opens on their review day and stays open for two more days. Returns the week the
+    review is about (its Sunday) and whether the window is open today. */
+export function reviewWindow(today: string, reviewWeekday: number): { weekStart: string; open: boolean } {
+  const wd = new Date(today + "T12:00:00Z").getUTCDay();
+  const since = (wd - reviewWeekday + 7) % 7;
+  return { weekStart: reviewWeekAnchor(addDaysIso(today, -since)), open: since <= 2 };
+}
+
+/** The week a review started today is about: the window's week while it is open, otherwise the current week. */
+export function reviewTarget(today: string, reviewWeekday: number): string {
+  const w = reviewWindow(today, reviewWeekday);
+  return w.open ? w.weekStart : weekStart(today);
+}
+
+const addDaysIso = (date: string, n: number) => new Date(Date.parse(date + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
+export const WEEKDAY_NAMES = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"] as const;

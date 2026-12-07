@@ -103,7 +103,9 @@ describe("1-year goals with a price", () => {
   it("no goal without a price, a decision and an if-then plan", () => {
     expect(validateGoal({ ...goal, priceText: "" }, [goal.microKey])).toMatchObject({ ok: false, field: "priceText" });
     expect(validateGoal({ ...goal, priceDecision: "pendente" }, [goal.microKey])).toMatchObject({ ok: false, field: "priceDecision" });
-    expect(validateGoal({ ...goal, ifThen: "Vou tentar mais" }, [goal.microKey])).toMatchObject({ ok: false, field: "ifThen" });
+    expect(validateGoal({ ...goal, ifThen: "tentar" }, [goal.microKey])).toMatchObject({ ok: false, field: "ifThen" });
+    /* the screen frames "Se isso acontecer, então eu…": the action alone is enough (owner's walk, 07/12) */
+    expect(validateGoal({ ...goal, ifThen: "Se eu chegar atrasado ou cansado não vou me sentar no sofá" }, [goal.microKey]).ok).toBe(true);
     expect(validateGoal(goal, ["esfera_intima:familiar"])).toMatchObject({ ok: false, field: "microKey" });
   });
   it("a goal a number would distort is followed by four quarterly milestones instead", () => {

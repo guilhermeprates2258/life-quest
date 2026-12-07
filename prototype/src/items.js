@@ -98,9 +98,12 @@ function lookSpec(spec) {
   }
   return s;
 }
+/* infusions done by the smith, by weapon id (stacks); filled from the saved game (meta.js) */
+var INFUSE = {};
 function heroStats(spec) {
   const t = Object.assign({}, BASE_STATS), bonus = { hp: 0, atk: 0, def: 0, agi: 0, per: 0 };
   for (const k of EQUIP_SLOTS) { const it = ITEM[spec[k]]; if (it && it.st) for (const s in it.st) bonus[s] += it.st[s]; }
+  if (spec.weapon && INFUSE[spec.weapon]) bonus.atk += infBonus(spec.weapon);
   for (const s in t) t[s] += bonus[s];
   return { total: t, bonus };
 }
@@ -115,6 +118,7 @@ function statDelta(spec, id) {
 /* ---------------------------------------------------------------- icons in the DOM (CSS sprite of the icon atlas) */
 function iconEl(id, px = 48) {
   const e = document.createElement('span'); e.className = 'icon';
+  if (id === 'chest_box') { e.style.cssText = `width:${px}px;height:${px}px;background-image:url(${CHEST_PNG});background-size:${px * 4}px ${px}px;background-position:${-2 * px}px 0;image-rendering:pixelated`; return e; }
   const i = ICON_IDX[id], s = px / 32;
   e.style.cssText = `width:${px}px;height:${px}px;background-image:url(${ICONS_PNG});background-size:${256 * s}px auto;background-position:${-(i % 8) * 32 * s}px ${-Math.floor(i / 8) * 32 * s}px`;
   return e;

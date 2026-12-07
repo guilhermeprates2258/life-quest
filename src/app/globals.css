@@ -82,7 +82,7 @@ textarea { min-height: 110px; resize: vertical; line-height: 1.5; }
 
 /* hero */
 .hero-stage { display: grid; place-items: center; padding: 6px 0 0; position: relative; }
-.hero-stage img { width: 160px; height: 188px; image-rendering: pixelated; }
+.hero-stage img, .hero-stage canvas { width: 160px; height: 188px; image-rendering: pixelated; }
 .models { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .model { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: center; padding: 6px 10px 6px 4px; border: 2px solid var(--line); background: #0b1128; color: var(--fg); cursor: pointer; text-align: left; }
 .model img { width: 44px; height: 52px; image-rendering: pixelated; }
@@ -360,3 +360,61 @@ footer.legal { color: var(--muted); font-size: 12px; text-align: center; }
 .decide { display: flex; flex-wrap: wrap; gap: 8px; }
 .decide button { min-height: 40px; padding: 8px 12px; border: 1px solid var(--hair); background: transparent; color: var(--ink); font: 500 14px var(--body); }
 .decide button[aria-pressed="true"] { border-color: var(--neo); color: #fff; background: rgba(99, 230, 255, .1); }
+
+.hero-mini { width: 96px; height: 113px; image-rendering: pixelated; }
+
+/* the world before the plan: a top bar with a way back instead of the tab bar */
+.world-bar { position: fixed; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; background: #070a16; border-bottom: 1px solid var(--hair); z-index: 2; }
+.world-bar .small { text-align: center; flex: 1; }
+.world.world-top { inset: 52px 0 0 0; height: calc(100dvh - 52px); }
+@media (min-width: 560px) { .world-bar { left: 50%; transform: translateX(-50%); width: 460px; } }
+
+/* week / month switch and the month calendar */
+.mode a { display: grid; place-items: center; min-height: 44px; color: var(--ink2); font: 600 15px var(--body); text-decoration: none; }
+.mode a[aria-current="page"] { background: var(--neo); color: #0b1022; }
+.monthhead { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
+.monthhead b { font: 700 16px var(--display); text-transform: capitalize; }
+.monthhead .linkbtn { font-size: 22px; min-height: 44px; display: grid; place-items: center; }
+.month { display: grid; gap: 4px; }
+.month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.month-wd { text-align: center; font: 500 11px var(--body); color: var(--muted); }
+.month-cells button { display: grid; justify-items: center; align-content: start; gap: 4px; min-height: 48px; padding: 6px 0; border: 1px solid var(--hair); background: transparent; color: var(--ink2); font: 500 12px var(--body); cursor: pointer; }
+.month-cells button b { font: 700 14px var(--display); }
+.month-cells button[data-past="true"] { opacity: .7; }
+.month-cells button[data-projected="true"] .dots i { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.month-cells button[data-today="true"] b { color: var(--neo); }
+.month-cells button[aria-selected="true"] { border-color: var(--neo); color: #fff; background: rgba(99, 230, 255, .06); }
+.month-cells .dots { flex-wrap: wrap; justify-content: center; max-width: 30px; }
+.dots i[data-st="missed"] { background: color-mix(in srgb, var(--amber) 55%, transparent); }
+
+/* what comes next (tomorrow or the next planned day) */
+.ahead { border: 1px solid var(--hair); padding: 10px 14px; }
+.ahead summary { cursor: pointer; display: flex; align-items: baseline; gap: 8px; list-style: none; min-height: 32px; }
+.ahead summary::-webkit-details-marker { display: none; }
+.ahead summary::after { content: "▾"; margin-left: auto; color: var(--muted); }
+.ahead[open] summary::after { content: "▴"; }
+.ahead .period { margin: 0; }
+.ahead-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.ahead-list li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; align-items: start; }
+.ahead-list .t { font: 600 13px var(--body); color: var(--ink2); padding-top: 2px; }
+
+/* settings */
+.weekpick { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.weekpick button { min-height: 44px; border: 1px solid var(--hair); background: transparent; color: var(--ink2); font: 600 13px var(--body); cursor: pointer; }
+.weekpick button[aria-checked="true"] { border-color: var(--neo); background: var(--neo); color: #0b1022; }
+.setting { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.setting:first-of-type { border-top: 1px solid var(--hair); }
+.setting > b { font: 600 15px var(--body); color: #fff; }
+
+/* install offer on first open */
+.install-sheet { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(440px, calc(100% - 24px)); z-index: 60; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 12px; padding: 14px; background: #0d1328; border: 1px solid var(--neo); box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.install-sheet > img { image-rendering: pixelated; }
+.install-sheet b { color: #fff; font: 700 16px var(--display); }
+.install-sheet .linkbtn { grid-column: 1 / -1; justify-self: end; }
+.install-sheet .btn { min-height: 44px; }
+
+/* coach boxes: what this step is and why, on the first access */
+.guide { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--neo) 45%, transparent); border-left: 4px solid var(--neo); background: rgba(99, 230, 255, .05); }
+.guide > b { font: 600 13px var(--body); color: var(--neo); text-transform: uppercase; letter-spacing: .06em; }
+.guide p, .guide li { margin: 0; color: var(--ink2); font-size: 14px; line-height: 1.45; }
+.guide ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; }

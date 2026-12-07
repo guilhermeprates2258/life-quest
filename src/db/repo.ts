@@ -62,6 +62,7 @@ export async function onboardingSnapshot(db: Db, userId: string): Promise<Onboar
   const [hero] = await db.select().from(t.heroes).where(eq(t.heroes.userId, userId));
   const wheel = await latestWheel(db, userId);
   const marks = await db.select({ k: t.importanceMarks.microKey }).from(t.importanceMarks).where(eq(t.importanceMarks.userId, userId));
+  const [vision] = await db.select({ v: t.lifeVisions.version }).from(t.lifeVisions).where(eq(t.lifeVisions.userId, userId)).limit(1);
   const [disc] = await db.select().from(t.discoverySessions).where(and(eq(t.discoverySessions.userId, userId), eq(t.discoverySessions.status, "concluida"))).limit(1);
   const importanceDone = marks.length > 0;
   return {
@@ -69,6 +70,7 @@ export async function onboardingSnapshot(db: Db, userId: string): Promise<Onboar
     displayName: profile?.displayName ?? null,
     birthYear: profile?.birthYear ?? null,
     hero: hero ? { model: hero.model, name: hero.name } : null,
+    hasVision: Boolean(vision),
     heroRow: hero ?? null,
     scores: wheel ? (wheel.scores as (number | null)[]) : null,
     wheelComplete: Boolean(wheel?.complete && wheel.finalizedAt),
@@ -225,6 +227,11 @@ export async function exportUserData(db: Db, userId: string) {
     goalDecisions: await db.select().from(t.goalDecisions).where(mine(t.goalDecisions)),
     pulses: await db.select().from(t.pulses).where(mine(t.pulses)),
     xp: await db.select().from(t.xpLedger).where(mine(t.xpLedger)),
+    game: (await db.select().from(t.gameStates).where(mine(t.gameStates)))[0] ?? null,
+    gameFinds: await db.select().from(t.gameFinds).where(mine(t.gameFinds)),
+    notifications: await db.select().from(t.notificationLog).where(mine(t.notificationLog)),
+    /* where notifications go: the browsers' push services (the encryption keys are left out) */
+    pushSubscriptions: await db.select({ endpoint: t.pushSubscriptions.endpoint, createdAt: t.pushSubscriptions.createdAt }).from(t.pushSubscriptions).where(mine(t.pushSubscriptions)),
     /* active sign-ins: when they were created and expire (the token itself is never stored) */
     sessions: await db.select({ createdAt: t.sessions.createdAt, expiresAt: t.sessions.expiresAt }).from(t.sessions).where(mine(t.sessions)),
   };

@@ -51,11 +51,17 @@ export const profiles = pgTable(
     gameXpSeen: integer("game_xp_seen").notNull().default(0),
     /** how a missed day is compensated the next day: water or steps (the person's choice) */
     penaltyKind: text("penalty_kind"),
+    /** the day of the week (0 = Sunday) the weekly review is offered; the person picks it in Eu → Configurações */
+    reviewWeekday: smallint("review_weekday").notNull().default(0),
+    /** last time the app was opened (throttled); the hero stops searching after 2 days away and the daily
+        notification knows how long the person has been gone */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check("profiles_readiness", sql`${t.readiness} is null or ${t.readiness} in ('explorador','decidido','em_movimento','manutencao','retomada')`),
     check("profiles_name_len", sql`${t.displayName} is null or char_length(${t.displayName}) between 2 and 40`),
+    check("profiles_review_weekday", sql`${t.reviewWeekday} between 0 and 6`),
   ],
 );
 
@@ -423,4 +429,70 @@ export const penalties = pgTable(
     check("penalty_kind", sql`${t.kind} in ('agua','passos')`),
     check("penalty_cap", sql`(${t.kind} = 'agua' and ${t.amount} between 0 and 1000) or (${t.kind} = 'passos' and ${t.amount} between 0 and 6000)`),
   ],
+);
+
+/* ---------------------------------------------------------------- notifications */
+/** Browser push subscriptions (Web Push). The endpoint belongs to the browser's push service; the keys encrypt the
+    message so only that browser can read it. Removed when the person turns notifications off or the service says
+    the subscription is gone. */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    userId: userRef(),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("push_user").on(t.userId), check("push_endpoint_https", sql`${t.endpoint} like 'https://%' and char_length(${t.endpoint}) <= 1000`)],
+);
+
+/** At most one notification per person per local day (the database refuses a second one). */
+export const notificationLog = pgTable(
+  "notification_log",
+  {
+    userId: userRef(),
+    day: date("day").notNull(),
+    kind: text("kind").notNull(),
+    text: text("text").notNull(),
+    sent: smallint("sent").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+/** Server-side keys generated on first use (the Web Push VAPID pair); never sent to the browser except the public key. */
+export const appKeys = pgTable("app_keys", {
+  name: text("name").primaryKey(),
+  value: jsonb("value").notNull(),
+  createdAt: createdAt(),
+});
+
+/* ---------------------------------------------------------------- game */
+/** The game's own state (inventory, gold spent, the shop's stock, infusions, scenario). Cosmetic: it never feeds
+    back into the plan; size-capped by the database. */
+export const gameStates = pgTable(
+  "game_states",
+  {
+    userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+    state: jsonb("state").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("game_state_size", sql`octet_length(${t.state}::text) <= 65536`)],
+);
+
+/** What the hero found while the person was away (keys and chests). Created by the server, claimed by the game. */
+export const gameFinds = pgTable(
+  "game_finds",
+  {
+    id: id(),
+    userId: userRef(),
+    kind: text("kind").notNull(),
+    /** the 8-hour search window the find belongs to: one find per window at most */
+    window: integer("window").notNull(),
+    foundAt: timestamp("found_at", { withTimezone: true }).notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("game_finds_window").on(t.userId, t.window), check("game_find_kind", sql`${t.kind} in ('bau','chave')`)],
 );
