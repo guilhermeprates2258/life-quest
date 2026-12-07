@@ -261,7 +261,8 @@ export async function weekSummary(db: Db, userId: string, tz: string, now = new 
 
 /** What the game shows: real level and XP, and the XP earned since the last visit (marker moved atomically). */
 export async function gameLife(db: Db, userId: string, tz: string) {
-  const week = await weekSummary(db, userId, tz);
+  /* the same calendar week the Semana tab shows (Sunday to Saturday), so the world and the app never disagree */
+  const week = await weekView(db, userId, tz);
   return db.transaction(async (tx) => {
     const [p] = await tx.select({ seen: t.profiles.gameXpSeen }).from(t.profiles).where(eq(t.profiles.userId, userId)).for("update");
     const xp = await totalXp(tx, userId);

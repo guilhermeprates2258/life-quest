@@ -46,10 +46,11 @@ function updateWeek() {
   const d = G.week.done, p = G.week.planned, n = need();
   $('doneOut').textContent = d + ' de ' + p;
   $('defNum').textContent = d; $('thrNum').textContent = n;
-  $('meterFill').style.width = (d / p * 100) + '%';
-  $('meterNeed').style.left = (n / p * 100) + '%';
+  $('meterFill').style.width = (p ? d / p * 100 : 0) + '%';
+  $('meterNeed').style.left = (p ? Math.min(100, n / p * 100) : 0) + '%';
   const v = $('verdict');
-  if (d >= p) { v.textContent = 'Plano 100%: vence e libera o golpe especial.'; v.dataset.k = 'win'; }
+  if (!p) { v.textContent = 'Nenhuma atividade nesta semana: o portão fica sem defesa.'; v.dataset.k = 'bad'; }
+  else if (d >= p) { v.textContent = 'Plano 100%: vence e libera o golpe especial.'; v.dataset.k = 'win'; }
   else if (d >= n) { v.textContent = 'Defesa passa da ameaça: o herói segura o portão.'; v.dataset.k = 'ok'; }
   else { const k = Math.floor(G.threat.total * d / n); v.textContent = 'Faltam ' + (n - d) + ': ele derruba ' + k + ' de ' + G.threat.total + ' e recua.'; v.dataset.k = 'bad'; }
   if (SCENE !== 'city') {

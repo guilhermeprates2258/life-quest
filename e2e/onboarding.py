@@ -391,6 +391,9 @@ async def main():
         check("opened directly, the game keeps the real coins", coins > 60, f"coins {coins}")
         wk = await pg.evaluate("() => [G.week.done, G.week.planned, document.getElementById('done').disabled]")
         check("the week's defence in the game is the real week (not a slider)", wk[0] == 2 and wk[1] >= 3 and wk[2] is True, str(wk))
+        sem = await pg.request.get(BASE + "/semana"); import re as _re
+        m = _re.search(r"Ajustar\s+(\d+) de (\d+)", _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", " ", await sem.text())))
+        check("the world counts the same week as the Semana tab", m is not None and [int(m.group(1)), int(m.group(2))] == wk[:2], f"{wk[:2]} vs {m.groups() if m else None}")
         await pg.reload(); await pg.wait_for_function("() => typeof G !== 'undefined' && G.log && G.log.length > 0 && !document.getElementById('lifeLv')?.hidden", timeout=60000)
         feed2 = await pg.evaluate("() => G.log.map(e => e.msg).join(' | ')")
         check("what was already announced is not paid twice", "vida real avançou" not in feed2)
