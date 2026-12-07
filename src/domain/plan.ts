@@ -182,7 +182,8 @@ export function validateGoal(input: unknown, focusKeys: readonly string[]): Chec
   const priceDecision = d.priceDecision as PriceDecision;
   if (!PRICE_DECISIONS.includes(priceDecision)) return fail("priceDecision", "Diga se aceita esse preço ou se quer outra rota.");
   if (obstacle.length < 4 || obstacle.length > 200) return fail("obstacle", "Qual obstáculo em você pode atrapalhar? Até 200 caracteres.");
-  if (ifThen.length < 8 || ifThen.length > 240 || !/\bse\b/i.test(ifThen) || !/\bent[ãa]o\b/i.test(ifThen)) return fail("ifThen", "Escreva no formato \"Se …, então eu …\".");
+  /* the screen already frames it ("Se isso acontecer, então eu…"): the person writes the action, in her words */
+  if (ifThen.length < 8 || ifThen.length > 240) return fail("ifThen", "Escreva o que você vai fazer quando o obstáculo aparecer.");
   const estimatedHours = Number(d.estimatedHours), deadlineWeeks = d.deadlineWeeks === undefined ? 52 : Number(d.deadlineWeeks);
   if (!Number.isFinite(estimatedHours) || estimatedHours < 1 || estimatedHours > 2000) return fail("estimatedHours", "Estime as horas totais (1 a 2000).");
   if (!Number.isInteger(deadlineWeeks) || deadlineWeeks < 4 || deadlineWeeks > 52) return fail("deadlineWeeks", "Uma meta de 1 ano tem prazo de 4 a 52 semanas.");

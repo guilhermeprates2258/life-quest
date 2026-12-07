@@ -78,7 +78,7 @@ function Done({ s }: { s: Awaited<ReturnType<typeof onboardingSnapshot>> }) {
         <li>Plano semanal que cabe no tempo que você tem</li>
       </ol>
       <Link className="btn" href="/plano">Montar meu plano</Link>
-      <a className="btn ghost" href="/jogo">Ver meu herói no mundo</a>
+      <Link className="btn ghost" href="/heroi">Ver meu herói no mundo</Link>
       <form action={signOut}><button className="btn ghost">Sair</button></form>
     </>
   );

@@ -155,6 +155,7 @@ export function VisionStep({ seed, quotes, identities, statement: initialStateme
         </div>
       )}
       <Err err={err} />
+      {!canNext && <p className="small" role="status">{["Escreva uma frase em cada área (pelo menos 8 letras).", "Escreva pelo menos 2 frases e 40 letras.", "Preencha os três valores.", "Escreva a declaração (pelo menos 20 letras).", "Responda as duas escalas."][stage]}</p>}
       {stage < VISION_STAGES.length - 1 ? (
         <button className="btn" disabled={!canNext} onClick={() => setStage(stage + 1)}>Continuar</button>
       ) : (
@@ -304,6 +305,16 @@ const GOAL_EXAMPLES: Record<AxisKey, { title: string; indicator: string; unit: s
   ],
 };
 const GOAL_STAGES = 7;
+/** What is missing when "Continuar" is off, so the person never faces a dead button. */
+const GOAL_HINT = (kind: "numero" | "marcos") => [
+  "Escreva a meta e como vai saber que chegou (pelo menos 4 letras cada).",
+  kind === "marcos" ? "Escreva os quatro marcos (pelo menos 3 letras cada)." : "Preencha o que medir, a unidade, o valor de hoje e o de 1 ano (diferente de hoje).",
+  "",
+  "Responda os quatro motivos, de 1 a 7.",
+  "Escreva o preço que a meta vai cobrar.",
+  "Escreva o obstáculo e o que você vai fazer quando ele aparecer.",
+  "Informe as horas estimadas.",
+];
 const GOAL_FIELD_STAGE: Record<string, number> = { title: 0, definitionOfDone: 0, indicator: 1, unit: 1, baseline: 1, target: 1, quarterNotes: 1, motives: 3, priceText: 4, pressuredAxes: 4, priceDecision: 4, obstacle: 5, ifThen: 5, estimatedHours: 6, deadlineWeeks: 6 };
 const toNum = (s: string) => Number(s.trim().replace(",", "."));
 
@@ -344,7 +355,7 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
     true,
     motivesDone,
     g.priceText.trim().length >= 4,
-    g.obstacle.trim().length >= 4 && /\bse\b/i.test(g.ifThen) && /\bent[ãa]o\b/i.test(g.ifThen),
+    g.obstacle.trim().length >= 4 && g.ifThen.trim().length >= 8,
     g.estimatedHours >= 1,
   ][stage];
   const submit = (priceDecision: "aceito" | "outra_rota") =>
@@ -466,7 +477,7 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
         <div className="ask">
           <h2>O que em você <em>pode atrapalhar</em>?</h2>
           <label className="field"><span className="label">Obstáculo</span><input type="text" maxLength={200} value={g.obstacle} onChange={(e) => set({ obstacle: e.target.value })} aria-invalid={bad("obstacle")} placeholder="Ex.: cansaço depois do trabalho" /></label>
-          <label className="field"><span className="label">Se isso acontecer, então eu…</span><input type="text" maxLength={240} value={g.ifThen} onChange={(e) => set({ ifThen: e.target.value })} aria-invalid={bad("ifThen")} placeholder="Se eu chegar cansado, então eu calço o tênis e ando 2 minutos" /></label>
+          <label className="field"><span className="label">Se isso acontecer, então eu…</span><input type="text" maxLength={240} value={g.ifThen} onChange={(e) => set({ ifThen: e.target.value })} aria-invalid={bad("ifThen")} placeholder="Ex.: calço o tênis e ando só 2 minutos" /></label>
         </div>
       )}
       {stage === 6 && (
@@ -480,6 +491,7 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
         </div>
       )}
       <Err err={err} />
+      {!canNext && <p className="small" role="status">{GOAL_HINT(kind)[stage]}</p>}
       {stage < GOAL_STAGES - 1 ? (
         <button className="btn" disabled={!canNext} onClick={() => setStage(stage + 1)}>Continuar</button>
       ) : (

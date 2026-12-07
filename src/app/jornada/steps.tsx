@@ -1,6 +1,7 @@
 "use client";
 /* The onboarding steps. Each step saves through a server action and the page re-derives the next step from the
    database, so closing the app at any moment resumes at the same place (R1.2). */
+import { HeroPreview } from "@/components/HeroPreview";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -106,10 +107,9 @@ export function HeroStep({ suggestedName }: { suggestedName: string }) {
       <span className="kicker">Etapa 2 · Personagem</span>
       <h1>Crie o seu <em>herói</em></h1>
       <div className="hero-stage">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={`/arte/heroi/${h.model}-${h.hair}`} alt={`${HERO_MODELS[h.model].label}, cabelo ${HAIRS[h.model].find(([k]) => k === h.hair)?.[1]}`} />
+        <HeroPreview model={h.model} hair={h.hair} beard={h.beard} colors={h} label={`${HERO_MODELS[h.model].label}, cabelo ${HAIRS[h.model].find(([k]) => k === h.hair)?.[1]}`} />
       </div>
-      <p className="small center">A prévia mostra o modelo e o cabelo; as cores aparecem no jogo.</p>
+      <p className="small center">A prévia mostra o herói como ele aparece no jogo.</p>
       <div className="models" role="group" aria-label="Modelo">
         {(Object.keys(HERO_MODELS) as HeroModel[]).map((m) => (
           <button key={m} type="button" className="model" aria-pressed={h.model === m} onClick={() => pickModel(m)}>

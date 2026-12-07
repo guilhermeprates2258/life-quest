@@ -19,6 +19,8 @@ export async function GET(req: Request) {
   /* the game opens after the onboarding (it needs the hero) and stays paused while the clinical route is open */
   if (await safetyPaused(db(), u.userId)) return Response.redirect(new URL("/ajuda?pausa=1", req.url), 303);
   if (!s.heroRow || nextStep({ ...s, scores: s.wheelComplete ? s.scores : null }) !== "concluido") return Response.redirect(new URL("/jornada", req.url), 303);
+  /* the game is always seen inside the app (upright, with navigation); a direct visit goes to the app's own screen */
+  if (new URL(req.url).searchParams.get("app") !== "1") return Response.redirect(new URL("/heroi", req.url), 303);
   let html: string;
   try {
     html = await readFile(path.join(process.cwd(), "game-dist", "refugio-life-quest.html"), "utf8");

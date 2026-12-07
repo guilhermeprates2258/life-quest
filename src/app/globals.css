@@ -82,7 +82,7 @@ textarea { min-height: 110px; resize: vertical; line-height: 1.5; }
 
 /* hero */
 .hero-stage { display: grid; place-items: center; padding: 6px 0 0; position: relative; }
-.hero-stage img { width: 160px; height: 188px; image-rendering: pixelated; }
+.hero-stage img, .hero-stage canvas { width: 160px; height: 188px; image-rendering: pixelated; }
 .models { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .model { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: center; padding: 6px 10px 6px 4px; border: 2px solid var(--line); background: #0b1128; color: var(--fg); cursor: pointer; text-align: left; }
 .model img { width: 44px; height: 52px; image-rendering: pixelated; }
@@ -360,3 +360,11 @@ footer.legal { color: var(--muted); font-size: 12px; text-align: center; }
 .decide { display: flex; flex-wrap: wrap; gap: 8px; }
 .decide button { min-height: 40px; padding: 8px 12px; border: 1px solid var(--hair); background: transparent; color: var(--ink); font: 500 14px var(--body); }
 .decide button[aria-pressed="true"] { border-color: var(--neo); color: #fff; background: rgba(99, 230, 255, .1); }
+
+.hero-mini { width: 96px; height: 113px; image-rendering: pixelated; }
+
+/* the world before the plan: a top bar with a way back instead of the tab bar */
+.world-bar { position: fixed; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; background: #070a16; border-bottom: 1px solid var(--hair); z-index: 2; }
+.world-bar .small { text-align: center; flex: 1; }
+.world.world-top { inset: 52px 0 0 0; height: calc(100dvh - 52px); }
+@media (min-width: 560px) { .world-bar { left: 50%; transform: translateX(-50%); width: 460px; } }

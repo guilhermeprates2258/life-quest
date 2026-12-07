@@ -67,7 +67,15 @@ async def main():
         await pg.click("text=Combinado")
         await pg.wait_for_selector("input[name=name]"); await pg.fill("input[name=name]", "Guilherme Prates"); await shot("03-perfil")
         await pg.click("button:has-text('Continuar')")
-        await pg.wait_for_selector("text=Crie o seu"); await pg.click("button.model >> nth=1"); await pg.click("text=Tranças"); await shot("04-heroi")
+        await pg.wait_for_selector("text=Crie o seu"); await pg.click("button.model >> nth=1"); await pg.click("text=Tranças")
+        await pg.wait_for_timeout(600)
+        snap = "() => document.querySelector('.hero-stage canvas').toDataURL()"
+        before = await pg.evaluate(snap)
+        await pg.click("[aria-label='Cor do cabelo 7']"); await pg.click("[aria-label='Cor-assinatura 5']"); await pg.wait_for_timeout(400)
+        after = await pg.evaluate(snap)
+        check("the hero preview shows the colours chosen (as the game draws them)", before != after and len(after) > 200)
+        await shot("04-heroi")
+        await pg.click("[aria-label='Cor do cabelo 4']"); await pg.click("[aria-label='Cor-assinatura 2']")
         await pg.click("text=Confirmar herói")
 
         # resume: sign out in the middle and sign back in
@@ -151,6 +159,11 @@ async def main():
         await shot("12-concluido")
 
         # ---------------- the plan
+        await pg.click("text=Ver meu herói no mundo"); await pg.wait_for_url("**/heroi")
+        await pg.frame_locator("iframe.world").locator("#lifeLv:not([hidden])").wait_for(timeout=60000)
+        check("before the plan, the hero's world opens upright with a way back", await pg.locator(".world-bar a:has-text('Voltar')").count() == 1)
+        await shot("12b-heroi-mundo")
+        await pg.click(".world-bar a:has-text('Voltar')"); await pg.wait_for_url("**/jornada")
         await pg.click("text=Montar meu plano"); await pg.wait_for_url("**/plano")
         await pg.wait_for_selector("text=Quem é você")
         seeded = [await pg.input_value(f"textarea >> nth={k}") for k in range(4)]
@@ -183,7 +196,7 @@ async def main():
         await pg.wait_for_selector("text=Sua rotina"); await shot("18-rotina")
         await pg.click("button:has-text('Continuar')")
         GOALS = {"Exercícios": ("Correr uma meia maratona (21 km)", "Terminar a prova oficial de 21 km", "km corridos sem parar", "km", "3", "21", "Cansaço depois do trabalho", "Se eu chegar cansado, então eu calço o tênis e ando 2 minutos"),
-                 "Capacitação técnica": ("Mudar para a área de robótica", "Trabalhando com robótica", None, None, None, None, "Adiar o que é difícil", "Se eu travar num problema, então eu escrevo a dúvida e peço ajuda no fórum")}
+                 "Capacitação técnica": ("Mudar para a área de robótica", "Trabalhando com robótica", None, None, None, None, "Adiar o que é difícil", "escrevo a dúvida e peço ajuda no fórum")}
         MARCOS = ["Mapa de 10 empresas e 3 conversas", "Um projeto pequeno publicado", "Cinco candidaturas com portfólio", "Proposta ou estágio na área"]
         first = True; goals = 0
         async def walk(n):
@@ -335,7 +348,7 @@ async def main():
         await shot("27-eu")
         check("the Eu tab opens with the Life Vision declaration", "Em 5 anos, eu vivo com energia" in await pg.inner_text(".vision-hero .statement"))
         check("the compensation (water or steps) can be switched in Eu", await pg.locator(".mode button[aria-pressed='true']:has-text('Água')").count() == 1)
-        check("the profile tab shows the hero, level and the wheel", await pg.locator("svg[aria-label^='Sua roda da vida'] path").count() == 24 and await pg.locator("main img[src^='/arte/heroi/']").count() == 1)
+        check("the profile tab shows the hero, level and the wheel", await pg.locator("svg[aria-label^='Sua roda da vida'] path").count() == 24 and await pg.locator("main canvas.hero-mini").count() == 1)
         await pg.click("nav.tabbar a:has-text('Mundo')"); await pg.wait_for_url("**/mundo")
         frame = pg.frame_locator("iframe.world")
         await frame.locator("#lifeLv:not([hidden])").wait_for(timeout=60000)
@@ -346,7 +359,7 @@ async def main():
         check("the world shows the real level and pays what real check-ins earned", "vida real avançou" in feed and coins > 60, f"coins {coins}")
         await pg.wait_for_timeout(1500); await shot("28-mundo")
         check("the World tab shows the game in the upright app layout", in_app)
-        hj = await pg.request.get(BASE + "/jogo"); hh = await pg.request.get(BASE + "/hoje")
+        hj = await pg.request.get(BASE + "/jogo?app=1"); hh = await pg.request.get(BASE + "/hoje")
         check("only the game can be framed, and only by the app itself", hj.headers.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in hj.headers.get("content-security-policy", "") and hh.headers.get("x-frame-options") == "DENY")
         man = await (await pg.request.get(BASE + "/manifest.webmanifest")).json()
         sw = await pg.request.get(BASE + "/sw.js")
@@ -368,7 +381,7 @@ async def main():
 
         r = await pg.request.get(BASE + "/arte/heroi/f-trancas"); check("hero art for signed-in person", r.status == 200)
         r = await pg.request.get(BASE + "/arte/heroi/..%2F..%2Fpackage.json"); check("art route refuses path tricks", r.status in (400, 404))
-        await pg.goto(BASE + "/jogo"); await pg.wait_for_timeout(4000)
+        await pg.goto(BASE + "/jogo?app=1"); await pg.wait_for_timeout(4000)
         hero = await pg.evaluate("() => (typeof G !== 'undefined' && G.hero && G.hero.spec) ? G.hero.spec.model + '/' + G.hero.spec.hair + '/' + G.hero.spec.name : null")
         check("the game uses the hero chosen in onboarding", hero == "f/trancas/Guilherme", str(hero))
         onb_hidden = await pg.evaluate("() => document.getElementById('onb')?.hidden")

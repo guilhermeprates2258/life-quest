@@ -8,6 +8,7 @@ import { AXES, AXIS_KEYS, MICROS } from "@/domain/taxonomy";
 import { IDENTITY_PREFIX, microLabel } from "@/domain/plan";
 import { PENALTY } from "@/domain/review";
 import { PenaltySwitch } from "./penalty";
+import { HeroPreview } from "@/components/HeroPreview";
 import { WheelChart } from "@/components/WheelChart";
 import { InstallHint } from "@/components/InstallHint";
 import { signOut } from "@/app/actions";
@@ -58,8 +59,7 @@ export default async function Page() {
       </div>
 
       <div className="panel neo" style={{ display: "grid", gridTemplateColumns: "96px 1fr", gap: 14, alignItems: "center" }}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- auth-gated pixel art, served as-is */}
-        {h && <img src={`/arte/heroi/${h.model}-${h.hair}`} alt={`Seu herói ${h.name}, ${HERO_MODELS[h.model as "m" | "f"]?.label ?? ""}`} width={96} height={112} style={{ imageRendering: "pixelated", width: 96, height: "auto" }} />}
+        {h && <HeroPreview model={h.model as "m" | "f"} hair={h.hair} beard={h.beard} colors={{ skin: h.skin, hairColor: h.hairColor, eyes: h.eyes, sig: h.sig }} label={`Seu herói ${h.name}, ${HERO_MODELS[h.model as "m" | "f"]?.label ?? ""}`} className="hero-mini" />}
         <div className="stack" style={{ gap: 6 }}>
           <b style={{ font: "700 20px var(--display)" }}>{h?.name ?? "Herói"}</b>
           <span className="small">Nível {lp.level} · {xp} XP</span>
