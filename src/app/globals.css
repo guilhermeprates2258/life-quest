@@ -178,6 +178,8 @@ footer.legal { color: var(--muted); font-size: 12px; text-align: center; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 14px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
+.kv-stack { grid-template-columns: 1fr; gap: 2px; }
+.kv-stack dd + dt { margin-top: 12px; }
 .world { position: fixed; inset: 0 0 calc(66px + env(safe-area-inset-bottom)) 0; width: 100%; height: calc(100dvh - 66px - env(safe-area-inset-bottom)); border: 0; display: block; background: #000; }
 @media (min-width: 560px) { .world { left: 50%; transform: translateX(-50%); width: 460px; } }
 /* the app is used upright; a phone turned sideways gets a gentle nudge instead of a broken layout */
@@ -373,7 +375,8 @@ footer.legal { color: var(--muted); font-size: 12px; text-align: center; }
 .mode a { display: grid; place-items: center; min-height: 44px; color: var(--ink2); font: 600 15px var(--body); text-decoration: none; }
 .mode a[aria-current="page"] { background: var(--neo); color: #0b1022; }
 .monthhead { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
-.monthhead b { font: 700 16px var(--display); text-transform: capitalize; }
+.monthhead b { font: 700 16px var(--display); }
+.monthhead b::first-letter { text-transform: uppercase; }
 .monthhead .linkbtn { font-size: 22px; min-height: 44px; display: grid; place-items: center; }
 .month { display: grid; gap: 4px; }
 .month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -418,3 +421,148 @@ footer.legal { color: var(--muted); font-size: 12px; text-align: center; }
 .guide > b { font: 600 13px var(--body); color: var(--neo); text-transform: uppercase; letter-spacing: .06em; }
 .guide p, .guide li { margin: 0; color: var(--ink2); font-size: 14px; line-height: 1.45; }
 .guide ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* =====================================================================================================
+   Hoje, ações diárias, semana planejada (owner, 2026-12-07). Mobile first: 360–430 px wide.
+   ===================================================================================================== */
+.today-head { display: grid; gap: 2px; }
+.today-head .small::first-letter { text-transform: uppercase; }
+.cheer { font: 700 22px/1.2 var(--display); color: #fff; text-wrap: balance; }
+
+/* the hero frame: round portrait + name, XP and life bars (RPG HUD, kept compact) */
+.hframe { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 12px; text-decoration: none; color: var(--fg);
+  background: linear-gradient(180deg, rgba(27, 20, 80, .55), rgba(13, 20, 48, .55)); border: 1px solid color-mix(in srgb, var(--neo) 30%, transparent); }
+.hframe-pic { display: grid; justify-items: center; gap: 4px; }
+.hframe-ring { width: 68px; height: 68px; border-radius: 50%; overflow: hidden; display: grid; justify-items: center; align-items: start;
+  background: radial-gradient(circle at 50% 35%, #2a3570, #0b1022 70%); box-shadow: 0 0 0 3px #0b1022, 0 0 0 5px var(--amber), 0 0 14px rgba(242, 178, 74, .35); }
+.hframe-hero { width: 76px; height: auto; margin-top: 2px; image-rendering: pixelated; }
+/* the whole name, never cut: a long one wraps to a second line under the portrait */
+.hframe-name { max-width: 92px; padding: 1px 5px; font: 400 10px/1.4 var(--pix); letter-spacing: .02em; text-transform: uppercase; color: #fff; background: #0b1022; border: 1px solid var(--line);
+  text-align: center; overflow-wrap: anywhere; }
+.hframe-bars { display: grid; gap: 6px; min-width: 0; }
+.hframe-lvl { font: 500 13px var(--body); color: var(--ink2); }
+.hframe-lvl b { font: 700 18px var(--display); color: #fff; margin-left: 2px; }
+.hbar { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.hbar-k { font: 400 10px var(--pix); letter-spacing: .08em; color: var(--muted); }
+.hbar-track { height: 12px; background: #0a1022; box-shadow: inset 0 0 0 1px #2c3966; position: relative; overflow: hidden; }
+.hbar-track i { position: absolute; inset: 0 auto 0 0; transition: width .4s ease; }
+.hbar[data-k="xp"] .hbar-track i { background: linear-gradient(180deg, #8ff0ff, #2fa9d6); }
+.hbar[data-k="vida"] .hbar-track i { background: linear-gradient(180deg, #9cf0b4, #2f9e5a); }
+.hbar-v { font: 600 12px var(--body); color: var(--ink2); min-width: 44px; text-align: right; }
+.hframe-state { font: 500 12px var(--body); color: var(--muted); }
+
+/* performance: three numbers, no dashboard */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.stats > div { display: grid; gap: 2px; padding: 10px 8px; text-align: center; }
+.stats > div + div { border-left: 1px solid var(--hair); }
+.stats dt { font: 500 12px var(--body); color: var(--muted); }
+.stats dd { margin: 0; font: 700 20px var(--display); color: #fff; }
+.stats small { font: 500 12px var(--body); color: var(--muted); }
+
+/* daily actions */
+.habits { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair); }
+.habits li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 60px; border-bottom: 1px solid var(--hair); }
+.habits li[data-done] .act-title { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(143, 155, 196, .5); }
+.habits .habit-main { display: grid; gap: 2px; padding: 8px 0; min-width: 0; }
+.habit-target { color: var(--muted); font-weight: 500; }
+.habits li.habits-more { display: block; min-height: 0; border-bottom: 0; }
+.hint-line { padding: 8px 10px; border-left: 3px solid var(--amber); background: rgba(242, 178, 74, .06); }
+.owed { font: 600 12px var(--body); color: var(--amber); }
+
+/* daily actions editor */
+.hrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.hrow:first-child { border-top: 1px solid var(--hair); }
+.hrow b { font: 600 16px var(--body); color: #fff; }
+.hrow .small { grid-column: 1 / -1; }
+.cover { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cover span { display: grid; justify-items: center; gap: 2px; padding: 6px 0; border: 1px solid var(--hair); font: 500 12px var(--body); color: var(--ink2); }
+.cover span[data-ok="false"] { border-color: var(--amber); color: var(--amber); }
+.cover span b { font: 700 13px var(--display); }
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; }
+.suggest button { min-height: 40px; padding: 8px 12px; border: 1px dashed var(--neo-d); background: transparent; color: var(--ink2); font: 500 14px var(--body); cursor: pointer; text-align: left; display: grid; gap: 2px; }
+.suggest button small { font: 400 12px var(--body); color: var(--muted); }
+
+/* starred goals */
+.star { all: unset; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; font-size: 22px; color: var(--muted); flex: none; }
+.star[aria-pressed="true"] { color: var(--amber); text-shadow: 0 0 10px rgba(242, 178, 74, .6); }
+.star:focus-visible { outline: 2px solid #fff; }
+.fav { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid rgba(242, 178, 74, .35); background: linear-gradient(90deg, rgba(242, 178, 74, .08), transparent); text-decoration: none; color: var(--fg); }
+.fav-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.fav b { font: 600 16px/1.3 var(--body); color: #fff; }
+
+/* goals page: compact cards, details on demand */
+.goal-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: start; }
+.goal-next { margin: 0; padding: 8px 10px; background: rgba(99, 230, 255, .05); border-left: 2px solid var(--neo-d); font-size: 14px; color: var(--ink2); }
+.goal-acts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.goal-acts li { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--ink2); }
+.goal-acts li span:last-child { color: var(--muted); white-space: nowrap; }
+.milestones li[data-locked] small { color: var(--muted); }
+.milestones .tick:disabled { opacity: .45; cursor: not-allowed; }
+
+/* month: gold round marks on review days */
+.month-cells button { position: relative; }
+.month-cells button[data-review]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--amber); }
+.month-cells button[data-review="feita"]::after { background: var(--amber); box-shadow: 0 0 6px rgba(242, 178, 74, .8); }
+.month-cells button[data-review="perdida"]::after { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--amber) 40%, transparent); }
+.legend-row { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin: 0; }
+.legend-row span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-row i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.legend-row i[data-k="feita"] { background: var(--amber); }
+.legend-row i[data-k="prevista"] { box-shadow: inset 0 0 0 2px var(--amber); }
+.legend-row i[data-k="done"] { border-radius: 0; background: var(--ok); }
+.legend-row i[data-k="missed"] { border-radius: 0; background: color-mix(in srgb, var(--amber) 55%, transparent); }
+
+/* weekly planning */
+.plan-goal { display: grid; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.plan-goal > b { font: 600 15px var(--body); color: #fff; }
+.plan-act { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 52px; padding: 6px 4px; color: var(--fg); }
+.plan-act .box { width: 24px; height: 24px; border: 2px solid var(--line); display: grid; place-items: center; font: 700 12px var(--body); color: #0b1022; }
+.plan-act[aria-pressed="true"] .box { background: var(--neo); border-color: var(--neo); }
+.plan-act[aria-pressed="false"] { color: var(--muted); }
+.plan-act small { display: block; color: var(--muted); font-size: 12px; }
+.plan-act .warn { color: var(--amber); }
+.plan-act:focus-visible { outline: 2px solid #fff; }
+.rule { margin: 0; padding: 10px 12px; border: 1px dashed rgba(242, 178, 74, .45); color: var(--ink2); font-size: 14px; }
+
+/* tap targets (beta test, 2026-12-07): a back link in a column keeps its own width; a link inside a sentence gets a
+   taller hit area (inline padding does not move the text) */
+.stack > .linkbtn { justify-self: start; }
+p a:not(.btn):not(.linkbtn) { padding-block: 12px; }
+
+/* Nova meta: the areas of the wheel, explained (2026-12-07) */
+.area-pick .period { border-left: 3px solid var(--c); padding-left: 8px; }
+.area-row { display: grid; gap: 2px; padding: 12px 14px; min-height: 56px; border: 1px solid var(--line); background: rgba(13, 20, 48, .45); color: var(--fg); text-decoration: none; }
+a.area-row:hover, a.area-row:focus-visible { border-color: var(--neo); }
+.area-row[aria-disabled="true"] { border-style: dashed; background: transparent; }
+.area-row[aria-disabled="true"] .area-name { color: var(--ink2); }
+.area-row small { color: var(--muted); font: 400 13px/1.35 var(--body); }
+.area-name { display: flex; justify-content: space-between; gap: 8px; font: 600 15px var(--body); }
+.area-score { font: 700 15px var(--body); font-variant-numeric: tabular-nums; color: var(--amber); }
+.area-why { color: var(--ink2) !important; }
+
+/* the goal ladder: year → month → week → today (2026-12-07) */
+.ladder { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--line); background: rgba(11, 16, 34, .5); }
+.ladder li { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 8px 10px; border-top: 1px solid var(--hair); }
+.ladder li:first-child { border-top: 0; }
+.rung-k { font: 400 10px/1.4 var(--pix); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.rung-t { font: 500 14px/1.35 var(--body); color: var(--fg); overflow-wrap: anywhere; }
+.rung-s { font: 500 12px var(--body); color: var(--muted); text-align: right; white-space: nowrap; }
+.ladder li[data-state="feito"] .rung-s { color: var(--ok, #6fd08c); font-weight: 700; }
+.ladder li[data-state="feito"] .rung-k { color: var(--ok, #6fd08c); }
+.ladder li[data-state="atrasado"] .rung-s { color: var(--amber); }
+.ladder li[data-state="andando"] .rung-s { color: var(--amber); }
+@media (max-width: 360px) { .ladder li { grid-template-columns: 52px minmax(0, 1fr); } .rung-s { grid-column: 2; text-align: left; } }
+
+/* Hoje: progress rewards and each goal's day and week (2026-12-07) */
+.rewards { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); background: rgba(242, 178, 74, .08); }
+.rewards ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rewards li { display: flex; justify-content: space-between; gap: 8px; font: 500 14px var(--body); }
+.rewards li small { color: var(--muted); }
+.rewards li b { color: var(--amber); white-space: nowrap; }
+.goal-today { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.goal-today li { display: grid; gap: 2px; padding: 0 0 12px; border-top: 1px solid var(--hair, #1a2246); }
+.goal-today li:first-child { border-top: 0; }
+.goal-today a { display: block; padding-block: 12px 10px; color: var(--fg); font: 600 15px var(--body); text-decoration: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 3px 8px; border: 1px solid var(--line); font: 500 12px var(--body); color: var(--ink2); }
+.chip[data-on] { border-color: var(--ok); color: var(--ok); }

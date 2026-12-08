@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCheckIn, creditedMinutes, diagnose, goalProgress, stalled, weekMessage, weekStart } from "./review";
+import { canCheckIn, creditedMinutes, diagnose, everyWeekday, goalProgress, stalled, weekMessage, weekStart } from "./review";
 
 describe("weekly diagnosis (3 questions → a hypothesis the person confirms)", () => {
   it("life feeling heavy always points to overload first", () => {
@@ -52,5 +52,13 @@ describe("the week and the check-in window", () => {
     expect(weekMessage(10, 3)).toMatch(/atrapalhou/);
     expect(weekMessage(10, 10)).toMatch(/completa/);
     expect(weekMessage(0, 0)).toMatch(/Descanso/);
+  });
+});
+
+describe("review day wording", () => {
+  it("agrees in gender: todo domingo, toda segunda-feira, todo sábado", () => {
+    expect(everyWeekday(0)).toBe("todo domingo");
+    expect(everyWeekday(1)).toBe("toda segunda-feira");
+    expect(everyWeekday(6)).toBe("todo sábado");
   });
 });

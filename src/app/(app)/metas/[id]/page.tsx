@@ -16,7 +16,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!g || !g.microKey || !s.routine) notFound();
   return (
     <main className="shell app">
-      <div className="pagehead"><span className="kicker">Editar meta</span><Link href="/metas" className="small">Voltar</Link></div>
+      <div className="pagehead"><span className="kicker">Editar meta</span><Link href="/metas" className="linkbtn">Voltar</Link></div>
       <GoalStep
         microKey={g.microKey}
         position={s.focus.indexOf(g.microKey) + 1}

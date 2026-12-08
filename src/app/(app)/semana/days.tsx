@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { WEEKDAYS } from "@/domain/plan";
 
-type Day = { date: string; items: { id: string; time: string; title: string; area: string; color: string; status: string; doneVersion: string | null }[] };
+type Day = { date: string; items: { id: string; time: string; title: string; area: string; color: string; status: string; doneVersion: string | null; moved?: boolean; carried?: boolean }[] };
 
 export function WeekDays({ days, today }: { days: Day[]; today: string }) {
   const [sel, setSel] = useState(days.findIndex((d) => d.date === today) >= 0 ? today : days[0]!.date);
@@ -13,10 +13,10 @@ export function WeekDays({ days, today }: { days: Day[]; today: string }) {
     <section className="stack" style={{ gap: 10 }} aria-label="Dias da semana">
       <div className="daystrip" role="group" aria-label="Escolha um dia">
         {days.map((d, i) => (
-          <button key={d.date} type="button" aria-pressed={d.date === sel} data-today={d.date === today} onClick={() => setSel(d.date)} aria-label={`${WEEKDAYS[i]} ${d.date.slice(8, 10)}: ${d.items.filter((x) => x.status === "done").length} de ${d.items.length} feitas`}>
+          <button key={d.date} type="button" aria-pressed={d.date === sel} data-today={d.date === today} onClick={() => setSel(d.date)} aria-label={`${WEEKDAYS[i]} ${d.date.slice(8, 10)}: ${d.items.filter((x) => x.status === "done").length} de ${d.items.filter((x) => !x.moved).length} feitas`}>
             <span>{WEEKDAYS[i]}</span>
             <b>{d.date.slice(8, 10)}</b>
-            <span className="dots">{d.items.map((x) => <i key={x.id} data-st={x.status} />)}</span>
+            <span className="dots">{d.items.filter((x) => !x.moved).map((x) => <i key={x.id} data-st={d.date < today && x.status === "scheduled" ? "missed" : x.status} />)}</span>
           </button>
         ))}
       </div>
@@ -25,8 +25,8 @@ export function WeekDays({ days, today }: { days: Day[]; today: string }) {
         <div className="rows">
           {day.items.map((x) => (
             <div key={x.id} className="rowline">
-              <span><span style={{ color: "#fff" }}>{x.title}</span><br /><span className="tag" style={{ ["--c" as string]: x.color }}>{x.time} · {x.area}</span></span>
-              <span className="st" data-st={x.status === "done" ? "done" : ""}>{x.status === "done" ? (x.doneVersion === "minima" ? "2 min" : "feito") : x.status === "skipped" ? "outro dia" : sel < today ? "sem registro" : "planejado"}</span>
+              <span><span style={{ color: "#fff" }}>{x.title}</span>{x.carried ? <span className="owed"> · pendência</span> : null}<br /><span className="tag" style={{ ["--c" as string]: x.color }}>{x.time} · {x.area}</span></span>
+              <span className="st" data-st={x.status === "done" ? "done" : ""}>{x.moved ? "foi para sábado" : x.status === "done" ? (x.doneVersion === "minima" ? "2 min" : "feito") : x.status === "skipped" ? "não feito" : sel < today ? "sem registro" : "planejado"}</span>
             </div>
           ))}
         </div>

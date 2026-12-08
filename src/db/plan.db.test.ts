@@ -283,8 +283,10 @@ d("plan and check-in", () => {
     await plan.saveGoal(db, a, draft as never, 5, "2026-01-15");
     const [g] = await db.select().from(schema.goals).where(eq(schema.goals.userId, a));
     expect(g).toMatchObject({ kind: "marcos", milestonesDone: [false, false, false, false] });
-    expect(await plan.setMilestone(db, a, g!.id, 1, true)).toBe(true);
-    expect(await plan.setMilestone(db, b, g!.id, 0, true)).toBe(false);
+    /* the second milestone opens with its quarter (2026-04-15), never before */
+    expect(await plan.setMilestone(db, a, g!.id, 1, true, "2026-03-01")).toBe("fechado");
+    expect(await plan.setMilestone(db, a, g!.id, 1, true, "2026-04-15")).toBe(true);
+    expect(await plan.setMilestone(db, b, g!.id, 0, true, "2026-04-15")).toBe(false);
     await plan.saveGoal(db, a, { ...draft, title: "Ser presente com a família" } as never, 5, "2026-06-01");
     let o = await plan.goalsOverview(db, a, TZ, new Date("2026-04-20T15:00:00Z"));
     expect(o.goals[0]!.milestones!.map((x) => x.done)).toEqual([false, true, false, false]); // rewriting keeps what was ticked

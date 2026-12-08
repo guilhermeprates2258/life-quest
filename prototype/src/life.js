@@ -11,7 +11,10 @@ const WILD_PTS = [[3, 7.6], [8.5, 8.4], [17.5, 7.4], [19.8, 8.6], [13.6, 1.5], [
 const PENALTIES = ['Faça 10 minutos de exercício a mais hoje.', 'Beba 1 litro de água a mais hoje.', 'Caminhe 10 minutos ao ar livre hoje.', 'Faça 5 minutos de alongamento antes de dormir.', 'Durma 30 minutos mais cedo hoje.', 'Coma uma fruta a mais hoje.'];
 G.hp = 0; G.penalties = []; G.onFind = null; G.onPenalty = null; G.deaths = 0;
 
-const maxHp = () => heroStats(G.hero.spec).total.hp;
+/* the hero's strength follows the person's real constancy (window.LQ_LIFE.life, 0..100, last 7 days): a constant
+   week keeps full HP, an empty one leaves half — never dead, never reset (src/domain/ladder.ts gameMaxHp) */
+const lifeFactor = () => { const L = window.LQ_LIFE; return L && typeof L.life === 'number' ? 0.5 + Math.max(0, Math.min(100, L.life)) / 200 : 1; };
+const maxHp = () => Math.max(1, Math.round(heroStats(G.hero.spec).total.hp * lifeFactor()));
 const inYardP = (x, y) => x > YARD.x0 - 0.4 && x < YARD.x1 && y > YARD.y0 && y < YARD.y1;
 const wildZ = () => G.zombies.filter(z => z.wild && z.state !== 'fall' && z.state !== 'gone');
 

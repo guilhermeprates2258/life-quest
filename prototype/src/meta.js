@@ -154,10 +154,11 @@ function dropTick(dt) {
 function tutorialSteps() {
   const L = window.LQ_LIFE, name = (G.hero.spec.name || 'Seu herói'), city = SCENE === 'city';
   return [
-    { t: 'Cheguei. Eu sou ' + name + ', e este mundo anda no ritmo da sua vida real.' },
-    { t: 'Por quê? Cada atividade que você conclui no app vira defesa aqui. No fim da semana ' + (city ? 'a horda chega ao portão' : 'os goblins atacam o reino') + ': com 70% do plano feito, a gente segura.' },
-    { t: 'Como evoluir: os check-ins dão XP e sobem o seu nível. Metade do XP vira moedas para a loja, e o ferreiro deixa as armas mais fortes.' },
-    { t: 'Enquanto você vive a sua vida, eu exploro e acho chaves e baús. Se você sumir por 2 dias, eu paro de procurar.' },
+    { t: 'Cheguei. Eu sou ' + name + ', e este mundo anda no ritmo da sua vida real: eu sobrevivo com o que você faz de verdade.' },
+    { t: 'Minha vida aqui é a sua constância. Cada ação do dia que você marca no app (a água, o passo da meta) me mantém forte. Dias parados me deixam mais fraco, nunca morto: é só voltar.' },
+    { t: (city ? 'A horda testa o portão' : 'Os goblins testam o reino') + ' sempre que você chega. Com 70% das sessões da semana feitas até hoje, a gente segura.' },
+    { t: 'Como evoluir: cada passo dá XP. Cumprir a meta da semana, fazer a autoavaliação do mês, bater um marco e chegar na meta do ano dão bônus grandes. Metade do XP vira moedas para a loja.' },
+    { t: 'Enquanto você vive a sua vida, eu exploro e acho chaves e baús. Se você ficar 2 dias sem abrir o app, eu paro de procurar.' },
     { t: 'Arraste para olhar a cidade e toque em mim para abrir o inventário.', hint: true },
     { t: 'No Menu ficam a semana, os cenários, o mapa com as lojas e o meu diário. ' + (L && L.planned === false ? 'Agora monte o seu plano: é ele que me dá força.' : 'Bora.') },
   ];

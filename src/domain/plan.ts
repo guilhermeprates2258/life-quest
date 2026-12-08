@@ -226,6 +226,23 @@ export function goalsReady(focusKeys: readonly string[], goals: readonly { micro
   return focusKeys.length > 0 && focusKeys.every((k) => goals.some((g) => g.microKey === k && g.priceDecision === "aceito" && (g.kind === "marcos" || (g.indicator !== null && g.indicator !== ""))));
 }
 
+/** A new goal after the plan (owner, 2026-12-07: "não tem nenhum lugar em que eu possa cadastrar minhas metas").
+    The focus limit stays (at most MAX_FOCUS active goals: fewer goals, more of each done); a parked goal's area can
+    give its place. Returns the focus list the new goal needs, or why it cannot be created now. */
+export function newGoalRoom(s: { focus: readonly string[]; guard: readonly string[]; goals: readonly { microKey: string | null; priceDecision: string; parkedAt?: unknown }[] }, key: string): { focus: string[]; guard: string[] } | { error: string } {
+  if (!isMicroKey(key)) return { error: "Área desconhecida." };
+  const here = s.goals.filter((g) => g.microKey === key && g.priceDecision === "aceito");
+  if (here.some((g) => !g.parkedAt)) return { error: "Esta área já tem uma meta ativa." };
+  if (here.length) return { error: "Esta área tem uma meta estacionada: retome-a em Metas." };
+  const guard = s.guard.filter((k) => k !== key);
+  if (!guard.length) return { error: "Esta é a sua única área de guarda. Escolha outra área para a meta." };
+  if (s.focus.includes(key)) return { focus: [...s.focus], guard };
+  if (s.focus.length < MAX_FOCUS) return { focus: [...s.focus, key], guard };
+  const parked = s.focus.find((k) => s.goals.some((g) => g.microKey === k && g.parkedAt));
+  if (parked) return { focus: s.focus.map((k) => (k === parked ? key : k)), guard };
+  return { error: `Você já tem ${MAX_FOCUS} metas ativas. Para começar outra, estacione uma delas em Metas: menos metas, mais de cada uma feita.` };
+}
+
 /* ------------------------------------------------------------------ Weekly plan */
 export const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
 export interface ActivityDraft {

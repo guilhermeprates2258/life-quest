@@ -72,7 +72,7 @@ const VISION_GUIDE: [string, string][] = [
   ["Um dia comum", "Descrever um dia concreto deixa a visão real. Escreva em primeira pessoa e no presente, como se já estivesse acontecendo."],
   ["Seus valores", "Valores servem para decidir quando duas coisas boas disputam o seu tempo. Escolha três palavras que você quer que guiem as suas escolhas."],
   ["Sua declaração", "Uma frase curta que resume tudo. Ela fica no topo da aba Eu e abre cada revisão do mês."],
-  ["Conferir", "Se você não se reconhecer, volte e ajuste só o trecho estranho. Dá para reescrever a visão quando quiser, na aba Metas."],
+  ["Conferir", "Se você não se reconhecer, volte e ajuste só o trecho estranho. Dá para reescrever a visão quando quiser, na aba Eu."],
 ];
 
 export function VisionStep({ seed, quotes, identities, statement: initialStatement, doneHref, guide = false }: { seed: { portrait: string; values: string[]; feared: string; identities?: Record<AxisKey, string> }; quotes: string[]; identities?: Record<AxisKey, string>; statement?: string; doneHref?: string; guide?: boolean }) {
@@ -334,7 +334,7 @@ const GOAL_HINT = (kind: "numero" | "marcos") => [
 const GOAL_FIELD_STAGE: Record<string, number> = { title: 0, definitionOfDone: 0, indicator: 1, unit: 1, baseline: 1, target: 1, quarterNotes: 1, motives: 3, priceText: 4, pressuredAxes: 4, priceDecision: 4, obstacle: 5, ifThen: 5, estimatedHours: 6, deadlineWeeks: 6 };
 const toNum = (s: string) => Number(s.trim().replace(",", "."));
 
-export function GoalStep({ microKey, position, total, routine, guardCount, existing, visionValues, visionLine, doneHref }: { microKey: string; position: number; total: number; routine: Routine; guardCount: number; existing: GoalInit | null; visionValues: string[]; visionLine?: string; doneHref?: string }) {
+export function GoalStep({ microKey, position, total, routine, guardCount, existing, visionValues, visionLine, doneHref, create }: { microKey: string; position: number; total: number; routine: Routine; guardCount: number; existing: GoalInit | null; visionValues: string[]; visionLine?: string; doneHref?: string; /** a new goal after the plan (Metas → Nova meta) */ create?: boolean }) {
   const router = useRouter();
   const m = microByKey(microKey)!;
   const [stage, setStage] = useState(0);
@@ -377,11 +377,12 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
   const submit = (priceDecision: "aceito" | "outra_rota") =>
     run(
       async () => {
-        const r = await P.saveGoal({ microKey, ...g, kind, deadlineWeeks: 52, motives, priceDecision });
+        if (create && priceDecision === "outra_rota") { router.push("/metas"); return undefined; }
+        const r = await (create ? P.saveNewGoal : P.saveGoal)({ microKey, ...g, kind, deadlineWeeks: 52, motives, priceDecision });
         if (r?.field) setStage(GOAL_FIELD_STAGE[r.field] ?? stage);
         return r;
       },
-      priceDecision === "outra_rota" ? () => { setStage(0); router.refresh(); } : doneHref ? () => router.push(doneHref) : undefined,
+      priceDecision === "outra_rota" ? (create ? undefined : () => { setStage(0); router.refresh(); }) : doneHref ? () => router.push(doneHref) : undefined,
     );
   return (
     <>
@@ -444,7 +445,7 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
           <ol className="trail" aria-label="Marcos do ano">
             {[0, 1, 2, 3].map((i) => <li key={i}><span className="t-label">T{i + 1}<small> · até {new Date(quarterDates[i]!.date + "T12:00:00Z").toLocaleDateString("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" })}</small></span><span className="t-value">{g.quarterNotes[i]}</span></li>)}
           </ol>
-          <p className="sub">Na análise do mês você marca o que já está pronto. Um marco atrasado pede atenção; dois, uma decisão.</p>
+          <p className="sub">Na autoavaliação do mês você marca o que já está pronto. Um marco atrasado pede atenção; dois, uma decisão.</p>
         </div>
       )}
       {stage === 2 && kind === "numero" && measurable && (

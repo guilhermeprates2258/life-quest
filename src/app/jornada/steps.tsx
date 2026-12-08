@@ -70,7 +70,7 @@ export function Profile() {
           <button type="button" className="btn ghost sm" aria-label="Mais um ano" onClick={() => setAge((a) => Math.min(100, a + 1))}>+</button>
         </div>
         <input id="age" name="age" type="range" min={13} max={100} value={age} onChange={(e) => setAge(Number(e.target.value))} aria-invalid={state?.field === "birthYear"} />
-        <p className="small">A idade ajuda a calibrar as metas de 1, 3, 5 e 10 anos. Guardamos só o ano de nascimento.</p>
+        <p className="small">A idade ajuda a calibrar a visão de 5 anos e as metas do ano. Guardamos só o ano de nascimento.</p>
         {age < 18 && (
           <label className="row small" style={{ gap: 8, alignItems: "flex-start" }}>
             <input type="checkbox" name="guardian" required />
@@ -203,14 +203,14 @@ export function WheelStep({ initial }: { initial: readonly (number | null)[] | n
 
   return (
     <>
-      <span className="kicker">Parte 2 · Roda de Equilíbrio</span>
+      <span className="kicker">Parte 2 · Roda da vida</span>
       <h2>Como está cada área <em>hoje?</em></h2>
       <p className="small">Toque na fatia: quanto mais longe do centro, maior a nota (0 a 10). Vale a nota de hoje, não a ideal.</p>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div className="bar" style={{ flex: 1 }}><i style={{ ["--p" as string]: `${(filled / MICRO_COUNT) * 100}%` }} /></div>
         <b className="small" style={{ color: "#fff" }}>{filled} de {MICRO_COUNT}</b>
       </div>
-      <svg ref={svg} className="wheel" viewBox="0 0 340 340" role="application" tabIndex={0} aria-label="Roda de Equilíbrio. Setas mudam a área; números de 0 a 9 dão a nota, + e − ajustam até 10." onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { down.current = null; }} onKeyDown={onKey}>
+      <svg ref={svg} className="wheel" viewBox="0 0 340 340" role="application" tabIndex={0} aria-label="Roda da vida. Setas mudam a área; números de 0 a 9 dão a nota, + e − ajustam até 10." onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { down.current = null; }} onKeyDown={onKey}>
         {MICROS.map((mm, i) => (
           <g key={mm.key}>
             <path d={arcPath(i, R0, R)} fill={axisColor(i)} fillOpacity={0.14} stroke="#070a16" strokeWidth={1} />
@@ -225,13 +225,14 @@ export function WheelStep({ initial }: { initial: readonly (number | null)[] | n
       <div className="panel neo row" style={{ justifyContent: "space-between" }}>
         <button type="button" className="btn ghost sm" aria-label="Área anterior" onClick={() => setSel((s) => (s + MICRO_COUNT - 1) % MICRO_COUNT)}>&lt;</button>
         <div className="center">
-          <div className="kicker" style={{ color: axisColor(sel) }}>{m.dimensionLabel}</div>
-          <div style={{ font: "700 20px var(--display)" }}>{m.label}</div>
+          <div className="kicker" style={{ color: axisColor(sel) }}>{AXES[m.axis].full} · {m.dimensionLabel}</div>
+          <div style={{ font: "700 20px var(--display)" }}>{m.display}</div>
+          <div className="small" style={{ maxWidth: 220, margin: "2px auto 0" }}>{m.hint}</div>
           <div style={{ font: "700 28px var(--display)" }} aria-live="polite">{v ?? "–"}</div>
         </div>
         <button type="button" className="btn ghost sm" aria-label="Próxima área" onClick={() => setSel((s) => (s + 1) % MICRO_COUNT)}>&gt;</button>
       </div>
-      <div className="scale" role="group" aria-label={`Nota de ${m.label}`} style={{ ["--c" as string]: axisColor(sel) }}>
+      <div className="scale" role="group" aria-label={`Nota de ${m.display}`} style={{ ["--c" as string]: axisColor(sel) }}>
         {Array.from({ length: 11 }, (_, k) => <button key={k} type="button" className={v !== null && k <= v ? "on" : ""} aria-pressed={v === k} onClick={() => { const n = [...scores]; n[sel] = k; commit(n); const g = n.findIndex((x) => x === null); if (g >= 0) setSel(g); }}>{k}</button>)}
       </div>
       {err && <p className="err" role="alert">{err}</p>}

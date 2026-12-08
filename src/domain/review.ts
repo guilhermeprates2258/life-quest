@@ -11,6 +11,8 @@ export const OBSTACLES = [
   { key: "esqueci", label: "Esqueci" },
   { key: "nao_importante", label: "Não é mais importante" },
   { key: "vida_pesada", label: "A vida está pesada" },
+  /* owner, 2026-12-07: illness and the unforeseen are never billed nor carried to Saturday */
+  { key: "imprevisto", label: "Doença ou imprevisto" },
 ] as const;
 export type Obstacle = (typeof OBSTACLES)[number]["key"];
 export const isObstacle = (v: unknown): v is Obstacle => OBSTACLES.some((o) => o.key === v);
@@ -30,6 +32,7 @@ export const CAUSES: Record<number, { name: string; hypothesis: string; action: 
 /** Three short questions → a visible, correctable hypothesis (code decides, the person confirms or corrects). */
 export function diagnose(a: { want: number; ifEasy: boolean; obstacle: Obstacle; selfConcordance?: number | null }): number {
   if (a.obstacle === "vida_pesada") return 8;
+  if (a.obstacle === "imprevisto") return 5;
   const ownership = a.selfConcordance != null && a.selfConcordance < 0;
   if (a.want <= 4 || !a.ifEasy || a.obstacle === "nao_importante") return ownership || a.obstacle === "nao_importante" ? 2 : 1;
   switch (a.obstacle) {
@@ -148,3 +151,5 @@ export function reviewTarget(today: string, reviewWeekday: number): string {
 
 const addDaysIso = (date: string, n: number) => new Date(Date.parse(date + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const WEEKDAY_NAMES = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"] as const;
+/** "todo domingo", "toda segunda-feira", "todo sábado" (gender agreement) */
+export const everyWeekday = (i: number) => `${i === 0 || i === 6 ? "todo" : "toda"} ${WEEKDAY_NAMES[i]}`;
