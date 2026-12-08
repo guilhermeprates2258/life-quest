@@ -123,6 +123,7 @@ function turnTo(h, a, dt, rate = 9) { const d = wrapA(a - h.face); h.face += cla
 
 function heroUpdate(dt) {
   const h = G.hero;
+  if (h.arriving) return;
   h.t += dt;
   if (G.threat.phase === 'battle' || G.threat.phase === 'incoming') { if (h.cur && h.cur.k === 'guard') return guardUpdate(dt); }
   if (fieldUpdate(h, dt)) return;

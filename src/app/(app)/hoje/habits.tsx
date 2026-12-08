@@ -13,7 +13,7 @@ const Check = () => (
   <svg viewBox="0 0 9 9" shapeRendering="crispEdges" aria-hidden="true"><path d="M1 4h1v1h1v1h1V5h1V4h1V3h1V2h1v1H8v1H7v1H6v1H5v1H4v1H3V7H2V6H1z" fill="currentColor" /></svg>
 );
 
-export function HabitList({ items, day }: { items: HabitItem[]; day: string }) {
+export function HabitList({ items, day, more = false, grouped = false }: { items: HabitItem[]; day: string; /** link to set up daily actions at the end */ more?: boolean; /** inside a goal group: the goal is the heading */ grouped?: boolean }) {
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -36,11 +36,11 @@ export function HabitList({ items, day }: { items: HabitItem[]; day: string }) {
           </button>
           <span className="habit-main">
             <span className="act-title">{h.title}{h.target ? <span className="habit-target"> · {h.target}</span> : null}</span>
-            <span className="act-meta">{h.goal ? <span className="tag" style={{ ["--c" as string]: "var(--amber)" }}>Meta: {h.goal}</span> : <span>{h.water ? "Todo dia" : "Cuidado diário"}</span>}{msg[h.id] ? <span className="toast-ok" role="status">{msg[h.id]}</span> : null}</span>
+            <span className="act-meta">{grouped ? <span>{h.water ? "Todo dia, sem horário" : "Sem horário, quando der"}</span> : h.goal ? <span className="tag" style={{ ["--c" as string]: "var(--amber)" }}>Meta: {h.goal}</span> : <span>{h.water ? "Todo dia" : "Cuidado diário"}</span>}{msg[h.id] ? <span className="toast-ok" role="status">{msg[h.id]}</span> : null}</span>
           </span>
         </li>
       ))}
-      <li className="habits-more"><Link className="linkbtn" href="/acoes">Configurar ações diárias</Link></li>
+      {more && <li className="habits-more"><Link className="linkbtn" href="/acoes">Configurar micrometas diárias</Link></li>}
     </ul>
   );
 }

@@ -11,6 +11,10 @@ import { microByKey, AXES } from "@/domain/taxonomy";
 import { loopUser } from "../guard";
 import { WeekDays } from "./days";
 import { MonthGrid } from "./month";
+import { tasksOfWeek } from "@/db/task-repo";
+import { taskOnDay } from "@/domain/tasks";
+import { TaskSection } from "@/components/Tasks";
+import { taskItems } from "../task-items";
 
 export const metadata = { title: "Semana · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -24,6 +28,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   await ensureScheduled(db(), u.userId);
   await settleWeeks(db(), u.userId, s.timezone);
   const [w, o] = await Promise.all([weekView(db(), u.userId, s.timezone), goalsOverview(db(), u.userId, s.timezone)]);
+  const weekTasks = await tasksOfWeek(db(), u.userId, w.weekStart);
   const win = reviewWindow(w.today, s.reviewWeekday);
   const reviewed = win.open ? (win.weekStart === w.weekStart ? w : await weekView(db(), u.userId, s.timezone, new Date(), win.weekStart)) : null;
   const offerReview = !!reviewed && !reviewed.review;
@@ -38,6 +43,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   const owed = w.rows.filter((r) => r.carriedFrom && r.status === "scheduled").length;
   const days = w.days.map((d) => ({
     date: d.date,
+    tasks: taskItems(weekTasks.filter((x) => taskOnDay(x, d.date))),
     items: d.items.map((x) => ({ id: x.id, time: time(x.start), title: x.title, area: microLabel(x.microKey), color: AXES[microByKey(x.microKey)?.axis ?? "SAUDE"].color, status: x.status, doneVersion: x.doneVersion, moved: x.moved, carried: !!x.carriedFrom })),
   }));
   const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
@@ -82,6 +88,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
         <>
           <p className="small">{weekMessage(w.planned, w.done)}{owed ? ` ${owed === 1 ? "Uma sessão adiada está" : `${owed} sessões adiadas estão`} no sábado.` : ""}</p>
           <WeekDays days={days} today={w.today} />
+          <TaskSection
+            title="Tarefas da semana"
+            hint="Compras, consultas, recados: o que a semana pede além das micrometas."
+            items={taskItems(weekTasks)}
+            markable={false}
+            weekStart={w.weekStart}
+            today={w.today}
+            days={w.days.map((d) => d.date)}
+            empty="Nenhuma tarefa nesta semana."
+          />
         </>
       )}
 

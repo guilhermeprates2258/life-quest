@@ -6,6 +6,7 @@ import { MAX_FOCUS, MAX_GUARD } from "./wheel";
 import { capacity, checkGuards, planDay, toMin, type ActivityRequest, type DayPlan, type Period, type Routine, type Stress } from "./capacity";
 import { selfConcordance, viability, type Motives } from "./motivation";
 import type { Difficulty } from "./progression";
+import { anchorPhrase, inSentence, tidy } from "./text";
 
 type Check<T = object> = ({ ok: true } & T) | { ok: false; field: string; message: string };
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -70,7 +71,9 @@ export function validateVision(input: unknown): Check<{ vision: VisionDraft }> {
   if (![recognition, plausibility].every((v) => Number.isInteger(v) && v >= 1 && v <= 7)) return fail("recognition", "Responda as duas notas de 1 a 7.");
   if (recognition < VISION_APPROVAL_MIN) return fail("recognition", "O que está estranho? Reescreva só esse trecho e avalie de novo.");
   if (plausibility < VISION_APPROVAL_MIN) return fail("plausibility", "Se não parece possível, deixe o retrato mais próximo de hoje e avalie de novo.");
-  return { ok: true, vision: { statement, portrait, identities, values, feared, recognition, plausibility } };
+  /* stored tidy: the vision is read back at the top of Eu and Metas (owner, 2026-12-08: no grammar slips) */
+  const tidyIds = Object.fromEntries(Object.entries(identities).map(([k, v]) => [k, tidy(v)])) as Record<AxisKey, string>;
+  return { ok: true, vision: { statement: tidy(statement), portrait: tidy(portrait), identities: tidyIds, values: values.map((v) => tidy(v, "titulo")), feared: feared ? tidy(feared) : null, recognition, plausibility } };
 }
 
 /** Starting material for the Vision Builder, taken only from what the person wrote in the Discovery: the four
@@ -170,7 +173,8 @@ export function validateGoal(input: unknown, focusKeys: readonly string[]): Chec
   const d = (input ?? {}) as Record<string, unknown>;
   const microKey = String(d.microKey ?? "");
   if (!focusKeys.includes(microKey)) return fail("microKey", "A meta precisa ser de uma área de foco.");
-  const title = clean(d.title), definitionOfDone = clean(d.definitionOfDone), priceText = clean(d.priceText), obstacle = clean(d.obstacle), ifThen = clean(d.ifThen);
+  /* stored tidy (owner, 2026-12-08: free text must not keep grammar slips) */
+  const title = tidy(clean(d.title), "titulo"), definitionOfDone = tidy(clean(d.definitionOfDone)), priceText = tidy(clean(d.priceText)), obstacle = tidy(clean(d.obstacle)), ifThen = tidy(clean(d.ifThen));
   if (title.length < 4 || title.length > 120) return fail("title", "Escreva a meta em até 120 caracteres.");
   if (definitionOfDone.length < 4 || definitionOfDone.length > 200) return fail("definitionOfDone", "Como você vai saber que chegou? Até 200 caracteres.");
   const m = (d.motives ?? {}) as Record<string, unknown>;
@@ -187,7 +191,7 @@ export function validateGoal(input: unknown, focusKeys: readonly string[]): Chec
   const estimatedHours = Number(d.estimatedHours), deadlineWeeks = d.deadlineWeeks === undefined ? 52 : Number(d.deadlineWeeks);
   if (!Number.isFinite(estimatedHours) || estimatedHours < 1 || estimatedHours > 2000) return fail("estimatedHours", "Estime as horas totais (1 a 2000).");
   if (!Number.isInteger(deadlineWeeks) || deadlineWeeks < 4 || deadlineWeeks > 52) return fail("deadlineWeeks", "Uma meta de 1 ano tem prazo de 4 a 52 semanas.");
-  const quarterNotes = Array.isArray(d.quarterNotes) ? d.quarterNotes.slice(0, 4).map((x) => clean(x).slice(0, 120)) : [];
+  const quarterNotes = Array.isArray(d.quarterNotes) ? d.quarterNotes.slice(0, 4).map((x) => tidy(clean(x), "titulo").slice(0, 120)) : [];
   const base = { microKey, title, definitionOfDone, motives, priceText, pressuredAxes: pressuredAxes as AxisKey[], priceDecision, obstacle, ifThen, estimatedHours: Math.round(estimatedHours), deadlineWeeks };
   /* milestones: for what a number would distort (being present, a character trait, work that depends on others),
      the year is followed by four things that must be true at the end of each quarter */
@@ -196,7 +200,8 @@ export function validateGoal(input: unknown, focusKeys: readonly string[]): Chec
     return { ok: true, goal: { ...base, kind: "marcos", indicator: null, unit: null, baseline: null, target: null, quarterNotes }, selfConcordance: selfConcordance(motives) };
   }
   /* measurable: a number that moves from today's value to the target, so every level of the cascade has a number */
-  const indicator = clean(d.indicator), unit = clean(d.unit);
+  /* the indicator is read inside sentences ("Quanto está hoje: km corridos?"), so it starts in lowercase */
+  const indicator = inSentence(tidy(clean(d.indicator), "titulo")), unit = clean(d.unit);
   if (indicator.length < 3 || indicator.length > 60) return fail("indicator", "O que você vai medir? Ex.: km corridos sem parar, projetos publicados, reais guardados.");
   if (unit.length < 1 || unit.length > 20) return fail("unit", "Em que unidade? Ex.: km, projetos, R$, livros.");
   const num = (v: unknown) => (typeof v === "string" ? Number(v.replace(",", ".")) : Number(v));
@@ -279,9 +284,9 @@ export function validateActivity(input: unknown, ctx: { focus: readonly string[]
   if (!["manha", "tarde", "noite", "qualquer"].includes(period)) return fail("period", "Escolha o período.");
   const days = Number(d.days);
   if (!Number.isInteger(days) || days < 1 || days > 127) return fail("days", "Escolha pelo menos um dia.");
-  if (anchor.length < 4 || anchor.length > 80) return fail("anchor", "Ancore num hábito que já existe: \"depois de …\".");
+  if (anchor.length < 4 || anchor.length > 80) return fail("anchor", "Escolha o momento do dia em que ela acontece, como \"Depois do almoço\".");
   if (minimumVersion.length < 3 || minimumVersion.length > 80) return fail("minimumVersion", "Qual é a versão de 2 minutos para os dias difíceis?");
-  return { ok: true, activity: { microKey, goalId: goal?.id ?? null, title, durationMin, difficulty, period, days, anchor: anchor.replace(/^depois de\s+/i, ""), minimumVersion, protectsGuard: isGuard } };
+  return { ok: true, activity: { microKey, goalId: goal?.id ?? null, title: tidy(title, "titulo"), durationMin, difficulty, period, days, anchor: anchorPhrase(anchor.replace(/^depois de\s+/i, "")) ?? anchor, minimumVersion: tidy(minimumVersion, "titulo"), protectsGuard: isGuard } };
 }
 
 export interface WeekCheck {

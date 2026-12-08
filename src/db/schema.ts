@@ -282,16 +282,19 @@ export const xpLedger = pgTable(
         week's start, the month, the quarter's start, the year's start). No FK: the ledger never changes. */
     goalId: uuid("goal_id"),
     period: date("period"),
+    /** a task of the week (src/domain/tasks.ts) is paid at most once, even if it is unmarked and marked again */
+    taskId: uuid("task_id"),
     createdAt: createdAt(),
   },
   (t) => [
     index("xp_user").on(t.userId),
-    check("xp_reason", sql`${t.reason} in ('atividade','marco','retomada','habito','semana','mes','meta')`),
+    check("xp_reason", sql`${t.reason} in ('atividade','marco','retomada','habito','semana','mes','meta','tarefa')`),
     check("xp_nonneg", sql`${t.amount} >= 0`),
     uniqueIndex("xp_once_per_habit_day").on(t.habitId, t.habitDay).where(sql`${t.habitId} is not null`),
     /* each progress reward is paid once: per goal and period, or per period when it is not about one goal */
     uniqueIndex("xp_once_per_goal_period").on(t.userId, t.reason, t.goalId, t.period).where(sql`${t.goalId} is not null and ${t.period} is not null`),
     uniqueIndex("xp_once_per_period").on(t.userId, t.reason, t.period).where(sql`${t.goalId} is null and ${t.period} is not null`),
+    uniqueIndex("xp_once_per_task").on(t.taskId).where(sql`${t.taskId} is not null`),
   ],
 );
 
@@ -347,6 +350,33 @@ export const weekPlans = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.weekStart] })],
+);
+
+/** Tasks of the week (owner, 2026-12-08): plain errands tied to one area of the wheel, planned on a day of the week
+    or for "any day", or written on the day itself. They pay little XP (src/domain/tasks.ts) and count neither for the
+    week goal nor for the hero's life. Removing archives the row: the XP already paid stays in the ledger. */
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: id(),
+    userId: userRef(),
+    title: text("title").notNull(),
+    microKey: text("micro_key").notNull(),
+    /** Sunday of the week the task belongs to */
+    weekStart: date("week_start").notNull(),
+    /** the planned day, or null for any day of the week */
+    day: date("day"),
+    /** the local day it was done */
+    doneDay: date("done_day"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("tasks_user_week").on(t.userId, t.weekStart),
+    check("task_title_len", sql`char_length(${t.title}) between 2 and 60`),
+    check("task_week_sunday", sql`extract(dow from ${t.weekStart}) = 0`),
+    check("task_day_in_week", sql`${t.day} is null or (${t.day} >= ${t.weekStart} and ${t.day} <= ${t.weekStart} + 6)`),
+  ],
 );
 
 /** Versions of the Life Vision; the latest is current, earlier ones are chapters of the history. */

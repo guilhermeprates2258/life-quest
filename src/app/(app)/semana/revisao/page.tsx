@@ -5,6 +5,9 @@ import { addDays, localDay, microLabel, WEEKDAYS } from "@/domain/plan";
 import { accumulates, planWeekFor } from "@/domain/daily";
 import { loopUser } from "../../guard";
 import { ReviewForm, type PlanGoal } from "./form";
+import { tasksOfWeek } from "@/db/task-repo";
+import { TaskSection } from "@/components/Tasks";
+import { taskItems } from "../../task-items";
 
 export const metadata = { title: "Revisão da semana · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -36,6 +39,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
 
   const planWeek = planWeekFor(target);
   const chosen = await weekPlanFor(db(), u.userId, planWeek);
+  const planTasks = await tasksOfWeek(db(), u.userId, planWeek);
   const parked = new Set(s.goals.filter((g) => g.parkedAt).map((g) => g.id));
   const acts = s.activities.filter((a) => !(a.goalId && parked.has(a.goalId)));
   const days = (mask: number) => (mask === 127 ? "todo dia" : WEEKDAYS.filter((_, i) => mask & (1 << i)).join(", "));
@@ -58,6 +62,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
         goals={goals.map((g) => ({ title: g.title, planned: g.planned, done: g.done }))}
         plan={plan}
         areaOf={Object.fromEntries(acts.map((a) => [a.id, microLabel(a.microKey)]))}
+        tasks={<TaskSection
+          title={`Tarefas da semana de ${ddmm(planWeek)}`}
+          hint="Compras, consultas, recados: o que a semana pede além das micrometas. Ligue cada uma a uma área da roda."
+          items={taskItems(planTasks)}
+          markable={false}
+          weekStart={planWeek}
+          today={today}
+          days={Array.from({ length: 7 }, (_, i) => addDays(planWeek, i))}
+          empty="Nenhuma tarefa planejada ainda."
+        />}
       />
     </main>
   );

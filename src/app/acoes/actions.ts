@@ -7,9 +7,11 @@ import { db } from "@/db/client";
 import * as repo from "@/db/repo";
 import * as plan from "@/db/plan-repo";
 import * as daily from "@/db/daily-repo";
+import * as tasks from "@/db/task-repo";
 import { localDay } from "@/domain/plan";
 import { reviewTarget } from "@/domain/review";
 import { planWeekFor, validateHabit, validateWeekPlan } from "@/domain/daily";
+import { validateTask } from "@/domain/tasks";
 
 type Result = { error?: string; field?: string } | undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -88,4 +90,33 @@ export async function saveWeekPlan(selected: unknown): Promise<Result & { week?:
   await plan.ensureScheduled(db(), u.userId);
   refresh();
   return { week };
+}
+
+/* ---------------------------------------------------------------- tasks of the week */
+/** Adds a task to a week (planned on a day or for any day) or to today, already done ("Já fiz"). */
+export async function addTask(input: unknown) {
+  const u = await ready();
+  const s = await plan.planSnapshot(db(), u.userId);
+  const v = validateTask(input, localDay(new Date(), s.timezone).date);
+  if (!v.ok) return { ok: false as const, error: v.message, field: v.field };
+  const r = await tasks.addTask(db(), u.userId, v.task, s.timezone);
+  refresh();
+  return r;
+}
+
+export async function markTask(id: unknown, done: unknown) {
+  const u = await ready();
+  if (typeof id !== "string" || !UUID.test(id)) return { ok: false as const, error: "Tarefa inválida." };
+  const s = await plan.planSnapshot(db(), u.userId);
+  const r = await tasks.markTask(db(), u.userId, id, done === true, s.timezone);
+  refresh();
+  return r;
+}
+
+export async function removeTask(id: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof id !== "string" || !UUID.test(id)) return { error: "Tarefa inválida." };
+  if (!(await tasks.archiveTask(db(), u.userId, id))) return { error: "Tarefa não encontrada." };
+  refresh();
+  return undefined;
 }

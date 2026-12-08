@@ -5,6 +5,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import * as P from "@/app/plano/actions";
 import { OOPS } from "@/app/jornada/steps";
+import { anchorPhrase, inSentence } from "@/domain/text";
+import { markHabit } from "@/app/acoes/actions";
 
 export type TodayItem = { id: string; status: string; doneVersion: string | null; time: string; period: string; past: boolean; title: string; area: string; color: string; guard: boolean; carried?: boolean; anchor: string | null; minimumVersion: string | null; thread: string | null };
 
@@ -12,7 +14,7 @@ const Check = () => (
   <svg viewBox="0 0 9 9" shapeRendering="crispEdges" aria-hidden="true"><path d="M1 4h1v1h1v1h1V5h1V4h1V3h1V2h1v1H8v1H7v1H6v1H5v1H4v1H3V7H2V6H1z" fill="currentColor" /></svg>
 );
 
-export function TodayList({ items }: { items: TodayItem[] }) {
+export function TodayList({ items, flat = false }: { items: TodayItem[]; /** one list, no morning/afternoon headings (inside a goal group) */ flat?: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
@@ -31,14 +33,14 @@ export function TodayList({ items }: { items: TodayItem[] }) {
         setMsg((m) => ({ ...m, [id]: OOPS }));
       }
     });
-  const periods = [...new Set(items.map((i) => i.period))];
+  const periods = flat ? [""] : [...new Set(items.map((i) => i.period))];
   return (
     <>
       {periods.map((p) => (
-        <section key={p} aria-label={p}>
-          <h2 className="period">{p}</h2>
+        <section key={p || "all"} aria-label={p || undefined}>
+          {p && <h2 className="period">{p}</h2>}
           <ul className="acts">
-            {items.filter((i) => i.period === p).map((i) => {
+            {items.filter((i) => !p || i.period === p).map((i) => {
               const isOpen = open === i.id;
               const label = i.status === "done" ? (i.doneVersion === "minima" ? "feito em 2 min" : "feito") : i.status === "skipped" ? "fica para outro dia" : null;
               return (
@@ -69,7 +71,7 @@ export function TodayList({ items }: { items: TodayItem[] }) {
                   {isOpen && (
                     <div className="act-more">
                       {i.carried && <p>Esta sessão ficou para trás durante a semana e veio para o último dia. Se não der hoje, ela vai para a revisão.</p>}
-                      {i.anchor && <p>Depois de {i.anchor}.</p>}
+                      {anchorPhrase(i.anchor) && <p>{anchorPhrase(i.anchor)}.</p>}
                       {i.thread && <p className="small">↳ {i.thread}</p>}
                       {i.status === "scheduled" && (
                         <div className="row">
@@ -78,7 +80,7 @@ export function TodayList({ items }: { items: TodayItem[] }) {
                           <button className="linkbtn" disabled={pending} onClick={() => act(i.id, () => P.skip(i.id, "imprevisto"))}>Doença ou imprevisto</button>
                         </div>
                       )}
-                      {i.status === "scheduled" && i.minimumVersion && <p className="small">Versão de 2 min: {i.minimumVersion}</p>}
+                      {i.status === "scheduled" && i.minimumVersion && <p className="small">Versão de 2 minutos: {inSentence(i.minimumVersion)}.</p>}
                     </div>
                   )}
                 </li>
@@ -88,5 +90,39 @@ export function TodayList({ items }: { items: TodayItem[] }) {
         </section>
       ))}
     </>
+  );
+}
+
+/* "Agora": the one next micro-goal, big, with its two ways to count (full or 2-minute). One thing at a time. */
+export type NowItem = { kind: "sessao" | "diaria"; id: string; title: string; goal: string | null; when: string; minimumVersion: string | null; day: string; late: boolean };
+
+export function NowCard({ item }: { item: NowItem }) {
+  const [msg, setMsg] = useState("");
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const run = (fn: () => Promise<unknown>) =>
+    start(async () => {
+      try {
+        const r = (await fn()) as { error?: string; xp?: number; ok?: boolean } | undefined;
+        setMsg(r?.error ? r.error : r?.xp ? `Feito! +${r.xp} XP.` : "Feito!");
+        router.refresh();
+      } catch {
+        setMsg(OOPS);
+      }
+    });
+  return (
+    <section className="now" aria-labelledby="now-h">
+      <span className="small" id="now-h">{item.late ? "Ficou para trás, ainda dá tempo" : "Agora"}</span>
+      <p className="now-title">{item.title}</p>
+      <p className="small">{[item.when, item.goal ? `Meta: ${item.goal}` : null].filter(Boolean).join(" · ")}</p>
+      <div className="now-do">
+        <button className="btn" disabled={pending} onClick={() => run(() => (item.kind === "sessao" ? P.complete(item.id, "completa") : markHabit(item.id, item.day, true)))}>Feito</button>
+        {item.kind === "sessao" && item.minimumVersion && (
+          <button className="btn ghost" disabled={pending} onClick={() => run(() => P.complete(item.id, "minima"))}>Fiz a versão de 2 min</button>
+        )}
+      </div>
+      {item.kind === "sessao" && item.minimumVersion && <p className="small">Versão de 2 minutos: {inSentence(item.minimumVersion)}.</p>}
+      {msg && <p className="toast-ok" role="status">{msg}</p>}
+    </section>
   );
 }

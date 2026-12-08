@@ -16,7 +16,7 @@ type Step = "inicio" | "quer" | "facil" | "obstaculo" | "hipotese" | "nota" | "p
 export type PlanGoal = { id: string; title: string; starred: boolean; items: { id: string; title: string; detail: string; postponed: number; accumulates: boolean; guard: boolean; on: boolean }[] };
 type Summary = { planned: number; done: number; skipped: number; noRecord: number; carried: number; message: string };
 
-export function ReviewForm({ onlyPlan, goal, weekLabel, planLabel, planStarted, summary, goals, plan, areaOf }: { onlyPlan: boolean; goal: Goal; weekLabel: string; planLabel: string; planStarted: boolean; summary: Summary; goals: { title: string; planned: number; done: number }[]; plan: PlanGoal[]; areaOf: Record<string, string> }) {
+export function ReviewForm({ onlyPlan, goal, weekLabel, planLabel, planStarted, summary, goals, plan, areaOf, tasks }: { onlyPlan: boolean; goal: Goal; weekLabel: string; planLabel: string; planStarted: boolean; summary: Summary; goals: { title: string; planned: number; done: number }[]; plan: PlanGoal[]; areaOf: Record<string, string>; /** the tasks of the planned week (errands tied to the wheel), shown in the planning step */ tasks?: React.ReactNode }) {
   /* a week with nothing planned (a new account, say) has nothing to look back on: the review goes straight to planning */
   const emptyWeek = !onlyPlan && summary.planned === 0;
   const next = planStarted ? "esta semana" : "a próxima semana";
@@ -185,6 +185,7 @@ export function ReviewForm({ onlyPlan, goal, weekLabel, planLabel, planStarted, 
               </div>
             ))}
             {!onlyPlan && <p className="small">Horários, durações e dias continuam em Semana → Ajustar.</p>}
+            {tasks}
             {err && <p className="err" role="alert">{err}</p>}
             <button className="btn" disabled={pending} onClick={save}>{pending ? "Guardando…" : onlyPlan ? "Guardar o planejamento" : "Guardar revisão e planejamento"}</button>
           </>

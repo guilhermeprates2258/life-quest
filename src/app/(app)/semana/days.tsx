@@ -2,8 +2,9 @@
 /* The 7-day strip selects one day; only that day's list is shown below (less to read at once). */
 import { useState } from "react";
 import { WEEKDAYS } from "@/domain/plan";
+import { TaskList, type TaskItem } from "@/components/Tasks";
 
-type Day = { date: string; items: { id: string; time: string; title: string; area: string; color: string; status: string; doneVersion: string | null; moved?: boolean; carried?: boolean }[] };
+type Day = { date: string; tasks?: TaskItem[]; items: { id: string; time: string; title: string; area: string; color: string; status: string; doneVersion: string | null; moved?: boolean; carried?: boolean }[] };
 
 export function WeekDays({ days, today }: { days: Day[]; today: string }) {
   const [sel, setSel] = useState(days.findIndex((d) => d.date === today) >= 0 ? today : days[0]!.date);
@@ -21,6 +22,7 @@ export function WeekDays({ days, today }: { days: Day[]; today: string }) {
         ))}
       </div>
       <h2 className="period">{WEEKDAYS[idx]} {sel.slice(8, 10)}{sel === today ? " · hoje" : ""}</h2>
+      {day.tasks && day.tasks.length > 0 && <TaskList items={day.tasks} markable={sel === today} />}
       {day.items.length ? (
         <div className="rows">
           {day.items.map((x) => (
@@ -30,7 +32,7 @@ export function WeekDays({ days, today }: { days: Day[]; today: string }) {
             </div>
           ))}
         </div>
-      ) : (
+      ) : day.tasks?.length ? null : (
         <p className="small">Dia livre.</p>
       )}
     </section>

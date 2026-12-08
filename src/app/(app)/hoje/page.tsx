@@ -16,8 +16,13 @@ import { microByKey, AXES } from "@/domain/taxonomy";
 import { HeroFrame } from "@/components/HeroFrame";
 import type { HeroModel } from "@/domain/hero";
 import { loopUser } from "../guard";
-import { TodayList, type TodayItem } from "./today";
+import { NowCard, TodayList, type NowItem, type TodayItem } from "./today";
+import { goalLadder } from "@/components/Ladder";
 import { HabitList } from "./habits";
+import { tasksOn } from "@/db/task-repo";
+import { weekStart } from "@/domain/review";
+import { TaskSection } from "@/components/Tasks";
+import { taskItems } from "../task-items";
 
 export const metadata = { title: "Hoje · Life Quest" };
 export const dynamic = "force-dynamic";
@@ -30,7 +35,7 @@ export default async function Page() {
   /* the goal ladder: weeks already over pay their week rewards (idempotent) before the screen reads the XP */
   await settleWeeks(db(), u.userId, s.timezone);
   const [t, xp, week, paused, penalty, ahead, lifeNow] = await Promise.all([today(db(), u.userId, s.timezone), totalXp(db(), u.userId), weekSummary(db(), u.userId, s.timezone), safetyPaused(db(), u.userId), yesterdayPenalty(db(), u.userId, s.timezone), nextDay(db(), u.userId, s.timezone), life(db(), u.userId, s.timezone)]);
-  const [habits, xpToday, ov, rewards] = await Promise.all([habitsOn(db(), u.userId, t.date), xpOn(db(), u.userId, t.date, s.timezone), goalsOverview(db(), u.userId, s.timezone), recentRewards(db(), u.userId, 3)]);
+  const [habits, xpToday, ov, rewards, dayTasks] = await Promise.all([habitsOn(db(), u.userId, t.date), xpOn(db(), u.userId, t.date, s.timezone), goalsOverview(db(), u.userId, s.timezone), recentRewards(db(), u.userId, 3), tasksOn(db(), u.userId, t.date)]);
   const activeGoals = ov.goals.filter((g) => g.priceDecision === "aceito" && !g.parked).sort((a, b) => Number(b.starred) - Number(a.starred));
   const win = reviewWindow(t.date, s.reviewWeekday);
   const reviewDue = win.open && !(await hasReview(db(), u.userId, win.weekStart));
@@ -38,10 +43,11 @@ export default async function Page() {
   const aheadLabel = ahead ? (ahead.tomorrow ? "Amanhã" : `${WEEKDAYS[new Date(ahead.date + "T12:00:00Z").getUTCDay()]} ${ahead.date.slice(8, 10)}/${ahead.date.slice(5, 7)}`) : null;
   const lp = levelProgress(xp);
   const goalsById = new Map(s.goals.map((g) => [g.id, g]));
+  const activeIds = new Set(activeGoals.map((g) => g.id));
   const identities = (s.vision?.identities ?? {}) as Record<string, string>;
   const now = new Date();
   const hourOf = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: s.timezone, hour: "2-digit", hourCycle: "h23" }).format(d));
-  const items: TodayItem[] = t.items.filter((i) => !i.moved).map((i) => {
+  const items: (TodayItem & { goalId: string | null; end: Date })[] = t.items.filter((i) => !i.moved).map((i) => {
     const g = i.goalId ? goalsById.get(i.goalId) : undefined;
     const m = microByKey(i.microKey);
     const vision = m ? identities[m.axis] : undefined;
@@ -62,14 +68,27 @@ export default async function Page() {
       minimumVersion: i.minimumVersion,
       /* line of sight: today's step → the 1-year goal → the 5-year vision for that area (shown when the row is opened) */
       thread: g ? `${g.title}${vision ? ` → ${vision}` : ""}` : i.protectsGuard ? "Linha de guarda: o que você decidiu não sacrificar" : null,
+      goalId: g && activeIds.has(g.id) ? g.id : null,
+      end: i.end,
     };
   });
-  const habitItems = habits.map((h) => ({ id: h.id, title: h.title, target: h.target, goal: h.goalId ? goalsById.get(h.goalId)?.title ?? null : null, water: h.builtin === "agua", done: h.done }));
+  const habitItems = habits.map((h) => ({ id: h.id, title: h.title, target: h.target, goal: h.goalId ? goalsById.get(h.goalId)?.title ?? null : null, water: h.builtin === "agua", done: h.done, goalId: h.goalId && activeIds.has(h.goalId) ? h.goalId : null }));
+  const careItems = items.filter((i) => !i.goalId);
+  const careHabits = habitItems.filter((h) => !h.goalId);
+  /* "Agora": the session happening now or next; else a goal's daily action not done; else a late session */
+  const upcoming = items.find((i) => i.status === "scheduled" && i.end > now && i.goalId) ?? items.find((i) => i.status === "scheduled" && i.end > now);
+  const goalHabit = habitItems.find((x) => !x.done && x.goalId);
+  const late = items.find((i) => i.status === "scheduled");
+  const nowPick = upcoming ?? (goalHabit ? null : late);
+  const nowItem: NowItem | null = nowPick
+    ? { kind: "sessao", id: nowPick.id, title: nowPick.title, goal: nowPick.goalId ? goalsById.get(nowPick.goalId)?.title ?? null : nowPick.guard ? "linha de guarda" : null, when: nowPick.time, minimumVersion: nowPick.minimumVersion, day: t.date, late: !upcoming }
+    : goalHabit
+      ? { kind: "diaria", id: goalHabit.id, title: goalHabit.title, goal: goalHabit.goal, when: "Sem horário", minimumVersion: null, day: t.date, late: false }
+      : null;
   const due = items.length + habitItems.length;
   const done = items.filter((i) => i.status === "done").length + habitItems.filter((h) => h.done).length;
   const pending = items.filter((i) => i.status === "scheduled");
   /* the owner's rule: every day has at least one small step toward a goal (water is care, not direction) */
-  const noStepToday = !habits.some((x) => x.goalId) && !t.items.some((i) => i.goalId && !i.moved);
   const cheer = encouragement({ welcomeBack: !!penalty?.welcome, due, done, life: lifeNow }, t.date);
   const h = o.heroRow;
   const weekPct = week.planned ? Math.round((week.done / week.planned) * 100) : null;
@@ -111,12 +130,71 @@ export default async function Page() {
         </div>
       )}
 
+      {nowItem ? <NowCard item={nowItem} /> : due > 0 && done === due ? (
+        <section className="now" data-done aria-label="Dia completo"><span className="small">Hoje</span><p className="now-title">Tudo feito. O herói agradece.</p><p className="small">Se quiser, feche o dia com uma frase.</p></section>
+      ) : null}
+
+      {reviewDue && !paused && (
+        <div className="callout">
+          <p><b>Dia de planejar a semana</b> · veja o que a semana mostrou e escolha, dia a dia, as micrometas da próxima.</p>
+          <Link className="btn" href="/semana/revisao">Revisar e planejar</Link>
+        </div>
+      )}
       {ov.monthly.due && !paused && (
         <div className="callout">
           <p><b>Autoavaliação do mês</b> · você está mais perto das metas do ano? Meça, compare com a rota e decida. Vale +50 XP, e cada meta que chegou mais perto vale mais.</p>
           <Link className="btn" href="/metas/mensal">Fazer a autoavaliação</Link>
         </div>
       )}
+
+      <section aria-labelledby="micro-h" className="stack" style={{ gap: 6 }}>
+        <div className="sec-head">
+          <h2 className="period" id="micro-h">Micrometas de hoje</h2>
+          <Link className="linkbtn" href="/acoes">Criar micrometa</Link>
+        </div>
+        {activeGoals.map((g) => {
+          const gs = items.filter((i) => i.goalId === g.id);
+          const gh = habitItems.filter((x) => x.goalId === g.id);
+          const target = weekTarget(g.weekGoal.planned);
+          const met = weekGoalMet(g.weekGoal.planned, g.weekGoal.credit);
+          const month = goalLadder(g, ov.today, { due: 0, done: 0 }).find((r) => r.key === "mes")?.text;
+          return (
+            <section key={g.id} className="goal-group" aria-label={`Meta: ${g.title}`}>
+              <header className="gg-head">
+                <Link href={`/metas#meta-${g.id}`} className="gg-title">{g.starred ? "★ " : ""}{g.title}</Link>
+                {month && <span className="small">Este mês: {month}</span>}
+                <span className="chips"><span className="chip" data-on={met || undefined}>{target ? `Semana: ${fmtNum(g.weekGoal.credit)} de ${target}${met ? " ✓" : ` · +${XP_WEEK_GOAL} XP ao cumprir`}` : "Semana sem micrometas planejadas"}</span></span>
+              </header>
+              {gs.length > 0 && <TodayList items={gs} flat />}
+              {gh.length > 0 && <HabitList items={gh} day={t.date} grouped />}
+              {!gs.length && !gh.length && (
+                <p className="small hint-line">Nada para esta meta hoje. <Link href={`/acoes?meta=${g.id}#acao-form`}>Escolher uma micrometa</Link></p>
+              )}
+            </section>
+          );
+        })}
+        {(careItems.length > 0 || careHabits.length > 0) && (
+          <section className="goal-group care" aria-label="Cuidados e guarda">
+            <header className="gg-head">
+              <span className="gg-title">Cuidados e guarda</span>
+              <span className="small">Não contam para as metas, mas mantêm o herói de pé.</span>
+            </header>
+            {careHabits.length > 0 && <HabitList items={careHabits} day={t.date} grouped />}
+            {careItems.length > 0 && <TodayList items={careItems} flat />}
+          </section>
+        )}
+        {!activeGoals.length && !items.length && !habitItems.length && <p className="small">Nenhuma micrometa planejada para hoje.</p>}
+      </section>
+
+      <TaskSection
+        title="Tarefas de hoje"
+        hint="Fez algo a mais ou o dia mudou? Registre aqui, ligado a uma área da sua roda."
+        items={taskItems(dayTasks)}
+        markable
+        weekStart={weekStart(t.date)}
+        today={t.date}
+        onToday
+      />
 
       {rewards.length > 0 && (
         <div className="rewards" role="status">
@@ -130,45 +208,6 @@ export default async function Page() {
             ))}
           </ul>
         </div>
-      )}
-
-      {reviewDue && !paused && (
-        <div className="callout">
-          <p><b>Dia de revisão</b> · olhe a semana que passou e escolha o que fazer na próxima.</p>
-          <Link className="btn" href="/semana/revisao">Revisar e planejar</Link>
-        </div>
-      )}
-
-      <section aria-labelledby="acoes-dia" className="stack" style={{ gap: 4 }}>
-        <h2 className="period" id="acoes-dia">Ações do dia</h2>
-        <HabitList items={habitItems} day={t.date} />
-        {noStepToday && (
-          <p className="small hint-line">Hoje nenhuma ação pequena está ligada a uma meta. <Link href="/acoes">Criar um passo diário</Link></p>
-        )}
-      </section>
-
-      {items.length ? <TodayList items={items} /> : <p className="small">Nenhuma sessão planejada para hoje. As ações do dia seguem valendo.</p>}
-
-      {activeGoals.length > 0 && (
-        <section aria-labelledby="metas-hoje" className="stack" style={{ gap: 4 }}>
-          <h2 className="period" id="metas-hoje">Suas metas hoje</h2>
-          <ul className="goal-today">
-            {activeGoals.map((g) => {
-              const steps = [...t.items.filter((i) => i.goalId === g.id && !i.moved).map((i) => i.status === "done"), ...habits.filter((x) => x.goalId === g.id).map((x) => x.done)];
-              const target = weekTarget(g.weekGoal.planned);
-              const met = weekGoalMet(g.weekGoal.planned, g.weekGoal.credit);
-              return (
-                <li key={g.id}>
-                  <Link href={`/metas#meta-${g.id}`}>{g.starred ? "★ " : ""}{g.title}</Link>
-                  <span className="chips">
-                    <span className="chip" data-on={steps.length > 0 && steps.every(Boolean) || undefined}>Hoje {steps.filter(Boolean).length} de {steps.length}</span>
-                    <span className="chip" data-on={met || undefined}>{target ? `Semana ${fmtNum(g.weekGoal.credit)} de ${target}${met ? " ✓" : ` · +${XP_WEEK_GOAL} XP`}` : "Semana sem sessões"}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
       )}
 
       {ahead && (

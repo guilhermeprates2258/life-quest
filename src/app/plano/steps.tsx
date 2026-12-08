@@ -14,6 +14,7 @@ import { cascade } from "@/domain/cascade";
 import { capacity, fromMin, type Routine } from "@/domain/capacity";
 import { selfConcordance } from "@/domain/motivation";
 import { MAX_FOCUS, MAX_GUARD } from "@/domain/wheel";
+import { anchorPhrase, inSentence } from "@/domain/text";
 
 function useAction() {
   const [pending, start] = useTransition();
@@ -579,7 +580,7 @@ export function WeekStep({ focus, guard, goals, activities, week, ceilingMin, we
                 <span className="tag" style={{ ["--c" as string]: AXES[microByKey(x.microKey)!.axis].color }}>{x.protectsGuard ? "guarda" : "foco"} · {microLabel(x.microKey)}</span>
                 <h3>{x.title}</h3>
                 <span className="small">{x.durationMin} min · {PERIOD_LABEL[x.period]} · {WEEKDAYS.filter((_, i) => x.days & (1 << i)).join(", ")}</span>
-                <span className="small">Depois de {x.anchor} · versão de 2 min: {x.minimumVersion}</span>
+                <span className="small">{anchorPhrase(x.anchor)} · versão de 2 min: {inSentence(x.minimumVersion)}</span>
                 {out && <p className="err">Não cabe em pelo menos um dos dias. Diminua a duração, mude o período ou tire um dia.</p>}
                 <button className="linkbtn" disabled={pending} onClick={() => run(() => P.removeActivity(x.id))}>Remover</button>
               </div>

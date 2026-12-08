@@ -4,6 +4,7 @@
 import { addMonths } from "./cascade";
 import { addDays, dayList } from "./plan";
 import { weekStart } from "./review";
+import { tidy } from "./text";
 
 /* ------------------------------------------------------------------ daily actions */
 export const HABIT_LIMITS = { titleMin: 2, titleMax: 60, targetMax: 30, max: 12 } as const;
@@ -22,7 +23,7 @@ const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 
 export function validateHabit(input: unknown, goalIds: readonly string[], builtin: string | null = null): Check<{ habit: HabitDraft }> {
   const d = (input ?? {}) as Record<string, unknown>;
-  const title = clean(d.title);
+  const title = tidy(clean(d.title), "titulo");
   if (title.length < HABIT_LIMITS.titleMin || title.length > HABIT_LIMITS.titleMax) return { ok: false, field: "title", message: "Dê um nome curto à ação (até 60 caracteres)." };
   const target = clean(d.target) || null;
   if (target && target.length > HABIT_LIMITS.targetMax) return { ok: false, field: "target", message: "A quantidade cabe em poucas palavras (até 30 caracteres)." };
