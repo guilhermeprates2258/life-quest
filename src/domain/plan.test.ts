@@ -139,9 +139,9 @@ describe("1-year goals with a price", () => {
 describe("weekly plan", () => {
   const ctx = { focus: ["saude_fisica:exercicios"], guard: ["esfera_intima:familiar"], goals: [{ id: "g1", microKey: "saude_fisica:exercicios" }] };
   const run = { microKey: "saude_fisica:exercicios", title: "Correr", durationMin: 30, difficulty: "moderada", period: "manha", days: 0b0101010, anchor: "depois de escovar os dentes", minimumVersion: "Calçar o tênis" };
-  it("links the activity to the area's goal and strips 'depois de'", () => {
+  it("links the activity to the area's goal and stores the moment as a complete phrase", () => {
     const r = validateActivity(run, ctx);
-    expect(r).toMatchObject({ ok: true, activity: { goalId: "g1", anchor: "escovar os dentes", protectsGuard: false } });
+    expect(r).toMatchObject({ ok: true, activity: { goalId: "g1", anchor: "Depois de escovar os dentes", protectsGuard: false } });
     expect(dayList(0b0101010)).toEqual([1, 3, 5]);
   });
   it("needs an anchor and a 2-minute version", () => {

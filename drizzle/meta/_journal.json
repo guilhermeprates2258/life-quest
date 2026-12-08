@@ -71,6 +71,27 @@
       "when": 1796683720497,
       "tag": "0009_notifications_game_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796688001071,
+      "tag": "0010_daily_actions_week_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796695150335,
+      "tag": "0011_goal_ladder_rewards",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796730586749,
+      "tag": "0012_tasks",
+      "breakpoints": true
     }
   ]
 }

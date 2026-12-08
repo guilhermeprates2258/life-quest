@@ -5,7 +5,7 @@ import { useState } from "react";
 import { WEEKDAYS } from "@/domain/plan";
 
 type Item = { id: string; time: string; title: string; area: string; color: string; status: string; doneVersion: string | null };
-type Day = { date: string; projected: boolean; items: Item[] };
+type Day = { date: string; projected: boolean; items: Item[]; review?: "feita" | "prevista" | "perdida" };
 
 export function MonthGrid({ days, today }: { days: Day[]; today: string }) {
   const inMonth = days.some((d) => d.date === today);
@@ -33,8 +33,9 @@ export function MonthGrid({ days, today }: { days: Day[]; today: string }) {
                 data-today={d.date === today}
                 data-past={d.date < today}
                 data-projected={d.projected}
+                data-review={d.review}
                 onClick={() => setSel(d.date)}
-                aria-label={`${Number(d.date.slice(8, 10))}: ${n ? (d.date < today || d.date === today ? `${k} de ${n} feitas` : `${n} planejadas`) : "dia livre"}`}
+                aria-label={`${Number(d.date.slice(8, 10))}: ${n ? (d.date < today || d.date === today ? `${k} de ${n} feitas` : `${n} planejadas`) : "dia livre"}${d.review ? `, revisão ${d.review}` : ""}`}
               >
                 <b>{Number(d.date.slice(8, 10))}</b>
                 <span className="dots">{d.items.slice(0, 6).map((x) => <i key={x.id} data-st={d.date < today && x.status === "scheduled" ? "missed" : x.status} />)}</span>
@@ -43,7 +44,11 @@ export function MonthGrid({ days, today }: { days: Day[]; today: string }) {
           })}
         </div>
       </div>
-      {past > 0 && <p className="small">No mês até hoje: {done} de {past} atividades feitas.</p>}
+      <p className="legend-row" aria-hidden="true">
+        <span><i data-k="feita" />revisão feita</span><span><i data-k="prevista" />revisão prevista</span><span><i data-k="done" />feita</span><span><i data-k="missed" />sem registro</span>
+      </p>
+      {past > 0 && <p className="small">No mês até hoje: {done} de {past} sessões feitas.</p>}
+      {day.review && <p className="small" style={{ color: "var(--amber)" }}>{day.review === "feita" ? "Revisão da semana feita." : day.review === "perdida" ? "Dia de revisão sem revisão registrada." : "Dia de revisão: olhar a semana e planejar a próxima."}</p>}
       <h2 className="period">{WEEKDAYS[new Date(sel + "T12:00:00Z").getUTCDay()]} {sel.slice(8, 10)}/{sel.slice(5, 7)}{sel === today ? " · hoje" : ""}</h2>
       {day.projected && day.items.length > 0 && <p className="small">Previsto pela sua semana confirmada. Os horários entram na agenda uma semana antes.</p>}
       {day.items.length ? (

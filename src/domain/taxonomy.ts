@@ -2,10 +2,10 @@
    Order is clockwise from the top and must be preserved when drawing the wheel (spec §2). */
 
 export const AXES = {
-  SAUDE: { label: "Saúde", sub: "Corpo, mente e espírito", color: "#7FA98C" },
-  RELACOES: { label: "Relações", sub: "Laços, afetos e pertencimento", color: "#C0705E" },
-  PESSOAL: { label: "Desenv. Pessoal", sub: "Descobertas, prazeres e plenitude", color: "#8E86C4" },
-  PROFISSIONAL: { label: "Desenv. Profissional", sub: "Sustento, evoluções e conquistas", color: "#C9A455" },
+  SAUDE: { label: "Saúde", full: "Saúde", sub: "Corpo, mente e espírito", color: "#7FA98C" },
+  RELACOES: { label: "Relações", full: "Relações", sub: "Laços, afetos e pertencimento", color: "#C0705E" },
+  PESSOAL: { label: "Desenv. Pessoal", full: "Desenvolvimento pessoal", sub: "Descobertas, prazeres e plenitude", color: "#8E86C4" },
+  PROFISSIONAL: { label: "Desenv. Profissional", full: "Desenvolvimento profissional", sub: "Sustento, evoluções e conquistas", color: "#C9A455" },
 } as const;
 
 export type AxisKey = keyof typeof AXES;
@@ -48,7 +48,36 @@ export interface Micro {
   axis: AxisKey;
   /** position on the wheel, 0..23, clockwise from the top */
   index: number;
+  /** what the area means, in everyday words (beta test 2026-12-07: "a roda tem termos que não estão claros") */
+  hint: string;
 }
+
+const HINT: Record<string, string> = {
+  "espiritualidade:individual": "fé, silêncio, oração ou meditação: o que te conecta a algo maior",
+  "espiritualidade:comunitaria": "viver a fé ou os valores junto de outras pessoas",
+  "esfera_intima:familiar": "pais, filhos, irmãos: a convivência em casa e na família",
+  "esfera_intima:conjugal_amorosa": "namoro ou casamento: cuidado, tempo e intimidade a dois",
+  "esfera_intima:amizades": "amigos próximos: estar presente e poder contar",
+  "esfera_coletiva:vida_social_conexao": "encontrar pessoas, sair, conversar, não ficar isolado",
+  "esfera_coletiva:comunidade_pertencimento": "fazer parte de um grupo: bairro, igreja, time, turma",
+  "esfera_coletiva:sociedade_contribuicao": "ajudar além de você: voluntariado, causas, deixar algo melhor",
+  "plenitude:bem_estar_e_autoestima": "como você se sente consigo mesmo no dia a dia",
+  "plenitude:proposito_sentido_e_coerencia": "saber por que faz o que faz, e viver de acordo com isso",
+  "prazer:diversao": "rir, relaxar, fazer o que é bom sem precisar de motivo",
+  "prazer:hobbies": "um passatempo seu: música, jogo, esporte, arte",
+  "expansao:novos_interesses": "aprender algo novo só porque te interessa",
+  "expansao:novas_experiencias": "lugares, pessoas e situações novas",
+  "financas:fluxo_mensal": "o dinheiro do mês: o que entra, o que sai, contas em dia",
+  "financas:reservas_e_patrimonio": "guardar dinheiro, reserva de emergência, investir, bens",
+  "capacitacao:tecnica": "o que você sabe fazer no trabalho: cursos, ferramentas, idioma",
+  "capacitacao:comportamental": "como você trabalha com pessoas: comunicação, liderança, organização",
+  "desempenho:energia_e_motivacao": "a disposição para trabalhar e a vontade de fazer bem feito",
+  "desempenho:entregas": "cumprir o que promete no trabalho, no prazo e com qualidade",
+  "saude_mental:repouso": "dormir bem e descansar de verdade",
+  "saude_mental:pausa_e_reflexao": "parar, respirar e pensar na própria vida sem pressa",
+  "saude_fisica:exercicios": "mexer o corpo: caminhar, treinar, praticar esporte",
+  "saude_fisica:nutricao": "comer bem: comida de verdade, horários, água",
+};
 
 const DISPLAY: Record<string, string> = {
   "espiritualidade:individual": "Espiritualidade individual",
@@ -67,6 +96,7 @@ export const MICROS: readonly Micro[] = DIMENSIONS.flatMap((d) => d.micros.map((
   dimensionLabel: d.label,
   axis: d.axis,
   index,
+  hint: HINT[`${d.key}:${slug(m)}`] ?? "",
 }));
 
 export const MICRO_COUNT = MICROS.length;

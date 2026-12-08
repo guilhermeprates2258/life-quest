@@ -11,6 +11,7 @@ import "@fontsource/inter/latin-600.css";
 import "./globals.css";
 import { RegisterSW } from "@/components/RegisterSW";
 import { InstallBanner } from "@/components/InstallHint";
+import { WritingAid } from "@/components/WritingAid";
 
 export const metadata: Metadata = {
   title: "Life Quest",
@@ -33,6 +34,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="rotate" aria-hidden="true">Gire o celular: o Life Quest é usado em pé.</div>
         <InstallBanner />
         <RegisterSW />
+        <WritingAid />
       </body>
     </html>
   );

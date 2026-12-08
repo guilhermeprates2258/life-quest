@@ -97,7 +97,7 @@ function renderWorld(now, dt) {
   const figs = [];
   let dyn = null;
   /* blob shadows */
-  if (!h.hidden) A.dirty.push(blobShadow(rb, cam, h.x, h.y, 0.27));
+  if (!h.hidden && !h.arriving) A.dirty.push(blobShadow(rb, cam, h.x, h.y, 0.27));
   if (city) for (const z of G.zombies) if (z.state !== 'fall' || z.fs < 0.6) A.dirty.push(blobShadow(rb, cam, z.x, z.y, 0.27 * (z.spec.bulk || 1)));
   /* gate */
   if (city) {
@@ -134,13 +134,16 @@ function renderWorld(now, dt) {
   }
   /* hero: the Warrior sprite as a billboard */
   A.heroBB = null;
-  if (!h.hidden) {
+  /* while arriving (title and portal opening) the hero is not in the world yet */
+  if (!h.hidden && !h.arriving) {
     const hsp = heroSpec(), hf = heroFrame(h, G.time, hsp.model);
     if (Math.abs(Math.cos(h.face) - Math.sin(h.face)) > 0.05) h.left = faceLeft(h.face);
     if (h.dropY) hf.dy = (hf.dy || 0) - Math.round(h.dropY);
     const bb = blitHero(rb, cam, heroPixels(hsp), hf.f, hf.abs ? false : !!h.left !== hf.flipX, h.x, h.y, hf);
     if (bb) { A.heroBB = bb; A.dirty.push([bb[0] - 1, bb[1] - 1, bb[2] + 1, bb[3] + 1]); }
   }
+  /* the arrival portal, in the sky above the hero's landing spot (behind the falling hero) */
+  if (G.skyPortal && G.skyPortal.s > 0.02) { const pb = blitSkyPortal(rb, cam, h, G.skyPortal.s, G.time); if (pb) A.dirty.push(pb); }
   { const fb = drawField(rb, cam, now); if (fb) A.dirty.push([fb[0] - 2, fb[1] - 2, fb[2] + 2, fb[3] + 2]); }
   /* zombies */
   if (city) for (const z of G.zombies) {
@@ -338,6 +341,39 @@ function blitPortal(rb, cam, wx, wy, f) {
     }
   }
   return [ox - 1, oy - 1, ox + W + 1, oy + H + 1];
+}
+
+/* the arrival portal: a glowing ring seen slightly from below, with a swirl inside, opening (s 0..1) in the sky where
+   the hero starts its fall; drawn over the world but never over the hero (part 90000) */
+const SKY_RING = ['#63e6ff', '#b98cff', '#e9f6ff', '#8f6bff'], SKY_IN = ['#0b0718', '#1a0f3a', '#2c1a66', '#5a3aa8'];
+let SKY_PC = null;
+function blitSkyPortal(rb, cam, h, s, t) {
+  if (!SKY_PC) SKY_PC = { ring: SKY_RING.map(pcol), inner: SKY_IN.map(pcol) };
+  const rx = Math.max(2, 30 * s), ry = Math.max(1, 11 * s);
+  const [px, py] = proj(cam, h.x, h.y, zAt(h.x, h.y));
+  const cx = Math.round(px), cy = Math.round(py) - DROP_FROM - 18;
+  const x0 = Math.floor(cx - rx * 1.2), x1 = Math.ceil(cx + rx * 1.2), y0 = Math.floor(cy - ry * 1.2), y1 = Math.ceil(cy + ry * 1.2);
+  for (let Y = y0; Y <= y1; Y++) {
+    if (Y < 0 || Y >= rb.h) continue;
+    for (let X = x0; X <= x1; X++) {
+      if (X < 0 || X >= rb.w) continue;
+      const dx = (X - cx) / rx, dy = (Y - cy) / ry, r = Math.sqrt(dx * dx + dy * dy);
+      if (r > 1.18) continue;
+      const i = Y * rb.w + X; if (rb.part[i] === 90000) continue;
+      const a = Math.atan2(dy, dx);
+      let c;
+      if (r > 0.82) {
+        if (r > 1.08 && ((X + Y) & 1)) continue;
+        const v = Math.sin(a * 7 + t * 5);
+        c = v > 0.75 ? SKY_PC.ring[2] : v > 0 ? SKY_PC.ring[0] : v > -0.6 ? SKY_PC.ring[1] : SKY_PC.ring[3];
+      } else {
+        const v = Math.sin(a * 3 + r * 9 - t * 6);
+        c = r < 0.22 ? SKY_PC.inner[0] : v > 0.55 ? SKY_PC.inner[3] : v > 0 ? SKY_PC.inner[2] : SKY_PC.inner[1];
+      }
+      rb.col[i] = c; rb.dep[i] = 1e9; rb.part[i] = 90003; rb.obj[i] = -1; rb.mat[i] = -1;
+    }
+  }
+  return [x0 - 1, y0 - 1, x1 + 1, y1 + 1];
 }
 
 /* the campfire flames: one frame of the sprite sheet, standing on the ember bed */

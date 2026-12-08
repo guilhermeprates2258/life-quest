@@ -47,7 +47,8 @@ const G = {
   hitPause: 0, shake: 0, onLog: null, onToast: null, onChange: null,
 };
 const SPEED = { walk: 1.0, run: 2.6, carry: 1.25 };
-function need() { return Math.max(1, Math.ceil(G.week.planned * 0.7)); }
+/* 70% of the sessions due so far this week (the app sends `due`); without the app, of the whole week */
+function need() { return Math.max(1, Math.ceil((typeof G.week.due === 'number' ? G.week.due : G.week.planned) * 0.7)); }
 function ratio() { return Math.min(1, G.week.done / need()); }
 function budget() { return ratio() >= 1 ? 99 : Math.floor(G.threat.total * ratio()); }
 function log(msg, kind) { const e = { t: fmtClock(G.clock), msg, kind }; G.log.unshift(e); if (G.log.length > 40) G.log.pop(); G.onLog && G.onLog(e); }
@@ -122,6 +123,7 @@ function turnTo(h, a, dt, rate = 9) { const d = wrapA(a - h.face); h.face += cla
 
 function heroUpdate(dt) {
   const h = G.hero;
+  if (h.arriving) return;
   h.t += dt;
   if (G.threat.phase === 'battle' || G.threat.phase === 'incoming') { if (h.cur && h.cur.k === 'guard') return guardUpdate(dt); }
   if (fieldUpdate(h, dt)) return;
@@ -239,7 +241,7 @@ function guardUpdate(dt) {
     T.phase = 'battle';
     if (budget() - T.down <= 0 && T.blocked >= 2) { h.hurt = 0.75; log('O herói levou um golpe e recuou.', 'threat'); return; }
     const near = alive.filter(z => dist2([h.x, h.y], [z.x, z.y]) < 1.9).length;
-    if (G.week.done >= G.week.planned && !T.spun && near >= 2) { T.spun = true; h.atk = { kind: 'spin', s: 0, dur: 1.0, hitAt: 0.45 }; log('Plano 100% cumprido: golpe especial!', 'win'); return; }
+    if (G.week.planned > 0 && G.week.done >= G.week.planned && !T.spun && near >= 2) { T.spun = true; h.atk = { kind: 'spin', s: 0, dur: 1.0, hitAt: 0.45 }; log('Plano 100% cumprido: golpe especial!', 'win'); return; }
     h.atk = { kind: 'attack', s: 0, dur: 0.56, hitAt: 0.47, target: front.id };
   }
 }

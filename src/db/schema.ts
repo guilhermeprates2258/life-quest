@@ -204,6 +204,8 @@ export const goals = pgTable(
     milestonesDone: boolean("milestones_done").array(),
     /** parked by the person (priorities changed): its activities stop, nothing is deleted, it can be resumed */
     parkedAt: timestamp("parked_at", { withTimezone: true }),
+    /** the goals the person values most: shown first in Semana and Metas (owner, 2026-12-07) */
+    starred: boolean("starred").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -251,12 +253,16 @@ export const activityInstances = pgTable(
     doneVersion: text("done_version"),
     /** why it was not done, in the person's choice of words (methodology: "O que mais atrapalhou?") */
     skipReason: text("skip_reason"),
+    /** set on the copy placed on the last day of the week when a session was skipped or left without a record:
+        what is avoided accumulates instead of disappearing (owner, 2026-12-07). One copy per original. */
+    carriedFrom: uuid("carried_from"),
   },
   (t) => [
     index("inst_user").on(t.userId),
+    uniqueIndex("inst_carried_once").on(t.carriedFrom).where(sql`${t.carriedFrom} is not null`),
     check("inst_status", sql`${t.status} in ('scheduled','done','skipped','cancelled')`),
     check("inst_version", sql`${t.doneVersion} is null or ${t.doneVersion} in ('completa','minima')`),
-    check("inst_skip_reason", sql`${t.skipReason} is null or ${t.skipReason} in ('nao_sei_como','nao_consigo','tempo_energia','deixei_depois','esqueci','nao_importante','vida_pesada')`),
+    check("inst_skip_reason", sql`${t.skipReason} is null or ${t.skipReason} in ('nao_sei_como','nao_consigo','tempo_energia','deixei_depois','esqueci','nao_importante','vida_pesada','imprevisto')`),
   ],
 );
 
@@ -269,9 +275,108 @@ export const xpLedger = pgTable(
     amount: integer("amount").notNull(),
     reason: text("reason").notNull(),
     instanceId: uuid("instance_id").references(() => activityInstances.id, { onDelete: "set null" }),
+    /** a daily action paid once per day (the unique index below), like an instance is paid once */
+    habitId: uuid("habit_id"),
+    habitDay: date("habit_day"),
+    /** progress rewards (the goal ladder, src/domain/ladder.ts): the goal and the period they were earned for (the
+        week's start, the month, the quarter's start, the year's start). No FK: the ledger never changes. */
+    goalId: uuid("goal_id"),
+    period: date("period"),
+    /** a task of the week (src/domain/tasks.ts) is paid at most once, even if it is unmarked and marked again */
+    taskId: uuid("task_id"),
     createdAt: createdAt(),
   },
-  (t) => [index("xp_user").on(t.userId), check("xp_reason", sql`${t.reason} in ('atividade','marco','retomada')`), check("xp_nonneg", sql`${t.amount} >= 0`)],
+  (t) => [
+    index("xp_user").on(t.userId),
+    check("xp_reason", sql`${t.reason} in ('atividade','marco','retomada','habito','semana','mes','meta','tarefa')`),
+    check("xp_nonneg", sql`${t.amount} >= 0`),
+    uniqueIndex("xp_once_per_habit_day").on(t.habitId, t.habitDay).where(sql`${t.habitId} is not null`),
+    /* each progress reward is paid once: per goal and period, or per period when it is not about one goal */
+    uniqueIndex("xp_once_per_goal_period").on(t.userId, t.reason, t.goalId, t.period).where(sql`${t.goalId} is not null and ${t.period} is not null`),
+    uniqueIndex("xp_once_per_period").on(t.userId, t.reason, t.period).where(sql`${t.goalId} is null and ${t.period} is not null`),
+    uniqueIndex("xp_once_per_task").on(t.taskId).where(sql`${t.taskId} is not null`),
+  ],
+);
+
+/** Daily actions: small things that happen on chosen weekdays with no fixed time (drink water, read one page). They
+    keep the constancy that a weekly plan alone does not. Water is created for everyone and is every day; the others
+    may serve a 1-year goal (then they earn XP) or simply care for the person (they fill the hero's life bar). */
+export const habits = pgTable(
+  "habits",
+  {
+    id: id(),
+    userId: userRef(),
+    title: text("title").notNull(),
+    /** optional amount in the person's words: "2 L", "10 páginas" */
+    target: text("target"),
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
+    /** weekdays bitmask, bit 0 = Sunday */
+    days: smallint("days").notNull().default(127),
+    /** "agua" for the base habit everyone has (cannot be removed, always every day) */
+    builtin: text("builtin"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("habits_user").on(t.userId),
+    uniqueIndex("habits_builtin_once").on(t.userId, t.builtin).where(sql`${t.builtin} is not null`),
+    check("habit_days", sql`${t.days} between 1 and 127`),
+    check("habit_title_len", sql`char_length(${t.title}) between 2 and 60`),
+    check("habit_target_len", sql`${t.target} is null or char_length(${t.target}) <= 30`),
+    check("habit_builtin", sql`${t.builtin} is null or (${t.builtin} = 'agua' and ${t.days} = 127)`),
+  ],
+);
+
+/** One row per daily action done on a local day (the primary key makes a double tap harmless). */
+export const habitLogs = pgTable(
+  "habit_logs",
+  {
+    userId: userRef(),
+    habitId: uuid("habit_id").notNull().references(() => habits.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    doneAt: timestamp("done_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.habitId, t.day] }), index("habit_logs_user_day").on(t.userId, t.day)],
+);
+
+/** The weekly planning: which of the confirmed activities the person chose for a week (Sunday to Saturday). Without
+    a row the whole confirmed week applies. Every active goal keeps at least one activity (checked in the code). */
+export const weekPlans = pgTable(
+  "week_plans",
+  {
+    userId: userRef(),
+    weekStart: date("week_start").notNull(),
+    activityIds: uuid("activity_ids").array().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.weekStart] })],
+);
+
+/** Tasks of the week (owner, 2026-12-08): plain errands tied to one area of the wheel, planned on a day of the week
+    or for "any day", or written on the day itself. They pay little XP (src/domain/tasks.ts) and count neither for the
+    week goal nor for the hero's life. Removing archives the row: the XP already paid stays in the ledger. */
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: id(),
+    userId: userRef(),
+    title: text("title").notNull(),
+    microKey: text("micro_key").notNull(),
+    /** Sunday of the week the task belongs to */
+    weekStart: date("week_start").notNull(),
+    /** the planned day, or null for any day of the week */
+    day: date("day"),
+    /** the local day it was done */
+    doneDay: date("done_day"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("tasks_user_week").on(t.userId, t.weekStart),
+    check("task_title_len", sql`char_length(${t.title}) between 2 and 60`),
+    check("task_week_sunday", sql`extract(dow from ${t.weekStart}) = 0`),
+    check("task_day_in_week", sql`${t.day} is null or (${t.day} >= ${t.weekStart} and ${t.day} <= ${t.weekStart} + 6)`),
+  ],
 );
 
 /** Versions of the Life Vision; the latest is current, earlier ones are chapters of the history. */

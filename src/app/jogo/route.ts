@@ -12,6 +12,7 @@ import { loadGameState, waitingFinds } from "@/db/game-repo";
 import { markVisit } from "@/app/(app)/guard";
 import { searching } from "@/domain/finds";
 import { levelFor } from "@/domain/progression";
+import { life as lifeBarOf } from "@/db/daily-repo";
 
 export const dynamic = "force-dynamic";
 
@@ -49,9 +50,11 @@ export async function GET(req: Request) {
   const page = html.replace(/<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>\s*/g, "");
   const ps = await planSnapshot(db(), u.userId);
   await markVisit(u.userId, ps.lastSeenAt);
-  const [life, saved, finds] = await Promise.all([gameLife(db(), u.userId, ps.timezone), loadGameState(db(), u.userId), waitingFinds(db(), u.userId)]);
+  const [life, saved, finds, constancy] = await Promise.all([gameLife(db(), u.userId, ps.timezone), loadGameState(db(), u.userId), waitingFinds(db(), u.userId), lifeBarOf(db(), u.userId, ps.timezone)]);
   const lifeJson = JSON.stringify({
     ...life,
+    /* the hero's strength in the world is the person's real constancy (the same life bar as on Hoje) */
+    life: constancy,
     level: levelFor(life.xp),
     /* the hero keeps searching while the person shows up; two days away and it stops (src/domain/finds.ts) */
     searching: searching(ps.lastSeenAt ?? new Date(), new Date()),

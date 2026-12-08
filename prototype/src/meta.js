@@ -118,6 +118,8 @@ async function arrive(name, o = {}) {
   if (CINE.on) return; CINE.on = true;
   const sc = sceneOf(name), cine = $('cine'), reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   heroTitle();
+  /* the hero is not in the world yet: it arrives through the portal once the title is gone (owner, 2026-12-08) */
+  { const h0 = curHero(); if (h0) h0.arriving = true; }
   if (o.title !== false) {
     cine.hidden = false; cine.classList.remove('out');
     $('cineSub').textContent = '';
@@ -131,20 +133,38 @@ async function arrive(name, o = {}) {
   dropHero();
   CINE.on = false;
   if (META.news) { const n = META.news; META.news = ''; setTimeout(() => showToast(n), 900); }
-  if (o.intro) setTimeout(() => tutorial(), reduce ? 200 : 1300);
+  if (o.intro) setTimeout(() => tutorial(), reduce ? 200 : 2600);
 }
-/* the hero falls from the sky into the scenario and lands in a puff of dust */
+/* the arrival (owner, 2026-12-08): once the black title is gone, a portal opens in the sky above the landing spot, the
+   hero falls through it and lands in a puff of dust, and the portal closes. With reduced
+   motion, the hero simply drops in. */
+const DROP_FROM = 120;
 function dropHero() {
   const h = curHero(); if (!h) return;
-  h.hidden = false; h.dropY = 150; h.dropV = 0;
   A.manual = false; followBtn();
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce) { h.arriving = true; h.dropY = 0; G.skyPortal = { t: 0, phase: 'open', s: 0 }; return; }
+  h.arriving = false; h.hidden = false; h.dropY = DROP_FROM; h.dropV = 0;
+}
+function portalTick(dt) {
+  const P = G.skyPortal; if (!P) return;
+  P.t += dt;
+  if (P.phase === 'open') {
+    P.s = Math.min(1, P.t / 0.7); P.s = 1 - (1 - P.s) * (1 - P.s);
+    if (P.t >= 0.85) { const h = curHero(); if (h) { h.arriving = false; h.hidden = false; h.dropY = DROP_FROM; h.dropV = 0; } P.phase = 'fall'; P.t = 0; }
+  } else if (P.phase === 'close') {
+    P.s = Math.max(0, 1 - P.t / 0.5);
+    if (P.s <= 0) G.skyPortal = null;
+  }
 }
 function dropTick(dt) {
   if (SCENE !== 'city' && G.shake > 0) G.shake -= dt;
+  portalTick(dt);
   const h = curHero(); if (!h || !h.dropY) return;
   h.dropV += 900 * dt; h.dropY -= h.dropV * dt; h.anim = 'jump';
   if (h.dropY <= 0) {
     h.dropY = 0; h.dropV = 0; h.anim = 'idle';
+    if (G.skyPortal) { G.skyPortal.phase = 'close'; G.skyPortal.t = 0; }
     G.shake = 0.35;
     for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; G.parts.push({ x: h.x + Math.cos(a) * 0.1, y: h.y + Math.sin(a) * 0.1, z: 0.05, vx: Math.cos(a) * 0.9, vy: Math.sin(a) * 0.9, vz: 0.3 + Math.random() * 0.3, life: 0, max: 0.6 + Math.random() * 0.3, c: pcol(['#8a8790', '#a6a3ab', '#6f6c76'][i % 3]), g: 0.4, dust: true }); }
   }
@@ -154,10 +174,11 @@ function dropTick(dt) {
 function tutorialSteps() {
   const L = window.LQ_LIFE, name = (G.hero.spec.name || 'Seu herói'), city = SCENE === 'city';
   return [
-    { t: 'Cheguei. Eu sou ' + name + ', e este mundo anda no ritmo da sua vida real.' },
-    { t: 'Por quê? Cada atividade que você conclui no app vira defesa aqui. No fim da semana ' + (city ? 'a horda chega ao portão' : 'os goblins atacam o reino') + ': com 70% do plano feito, a gente segura.' },
-    { t: 'Como evoluir: os check-ins dão XP e sobem o seu nível. Metade do XP vira moedas para a loja, e o ferreiro deixa as armas mais fortes.' },
-    { t: 'Enquanto você vive a sua vida, eu exploro e acho chaves e baús. Se você sumir por 2 dias, eu paro de procurar.' },
+    { t: 'Cheguei. Eu sou ' + name + ', e este mundo anda no ritmo da sua vida real: eu sobrevivo com o que você faz de verdade.' },
+    { t: 'Minha vida aqui é a sua constância. Cada ação do dia que você marca no app (a água, o passo da meta) me mantém forte. Dias parados me deixam mais fraco, nunca morto: é só voltar.' },
+    { t: (city ? 'A horda testa o portão' : 'Os goblins testam o reino') + ' sempre que você chega. Com 70% das sessões da semana feitas até hoje, a gente segura.' },
+    { t: 'Como evoluir: cada passo dá XP. Cumprir a meta da semana, fazer a autoavaliação do mês, bater um marco e chegar na meta do ano dão bônus grandes. Metade do XP vira moedas para a loja.' },
+    { t: 'Enquanto você vive a sua vida, eu exploro e acho chaves e baús. Se você ficar 2 dias sem abrir o app, eu paro de procurar.' },
     { t: 'Arraste para olhar a cidade e toque em mim para abrir o inventário.', hint: true },
     { t: 'No Menu ficam a semana, os cenários, o mapa com as lojas e o meu diário. ' + (L && L.planned === false ? 'Agora monte o seu plano: é ele que me dá força.' : 'Bora.') },
   ];
@@ -177,6 +198,9 @@ function tutorial() {
   const end = () => { box.hidden = true; $('hint').classList.remove('show'); META.introSeen = true; metaSave(true); };
   $('tutNext').onclick = () => { i++; if (i >= steps.length) end(); else show(); };
   $('tutSkip').onclick = end;
+  /* seen once it is shown: leaving the world in the middle of it must not bring it back on every visit (owner,
+     2026-12-08). The Menu keeps "ver a apresentação de novo". */
+  if (!META.introSeen) { META.introSeen = true; metaSave(true); }
   show();
 }
 

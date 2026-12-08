@@ -381,6 +381,7 @@ function lifeApply() {
   /* the week's defence is the real week: planned and done come from the person's check-ins, not a slider */
   if (typeof L.weekPlanned === 'number') {
     G.week.planned = Math.max(0, L.weekPlanned); G.week.done = Math.min(L.weekDone || 0, G.week.planned);
+    if (typeof L.weekDue === 'number') G.week.due = Math.max(0, Math.min(L.weekDue, G.week.planned));
   }
   if (L.gainedXp > 0) {
     const c = Math.floor(L.gainedXp / 2);

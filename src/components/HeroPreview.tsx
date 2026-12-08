@@ -47,5 +47,6 @@ export function HeroPreview({ model, hair, beard, colors, label, className }: { 
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  return <canvas ref={ref} className={className} role="img" aria-label={label} style={{ imageRendering: "pixelated" }} />;
+  /* without a label the portrait is decorative (its container already names it) */
+  return label ? <canvas ref={ref} className={className} role="img" aria-label={label} style={{ imageRendering: "pixelated" }} /> : <canvas ref={ref} className={className} aria-hidden="true" style={{ imageRendering: "pixelated" }} />;
 }

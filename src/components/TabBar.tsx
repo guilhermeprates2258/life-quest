@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { PixelIcon } from "./PixelIcon";
 
 const TABS = [
-  { href: "/hoje", label: "Hoje", icon: "hoje", also: ["/checkin"] },
+  { href: "/hoje", label: "Hoje", icon: "hoje", also: ["/checkin", "/acoes"] },
   { href: "/semana", label: "Semana", icon: "semana", also: [] },
   { href: "/metas", label: "Metas", icon: "metas", also: [] },
   { href: "/mundo", label: "Mundo", icon: "mundo", also: [] },

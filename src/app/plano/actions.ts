@@ -6,10 +6,13 @@ import { requireUser } from "@/auth/session";
 import { db } from "@/db/client";
 import * as repo from "@/db/repo";
 import * as plan from "@/db/plan-repo";
+import { settleGoal, settleMonth } from "@/db/ladder-repo";
+import { microByKey } from "@/domain/taxonomy";
 import { diagnose, isObstacle, isPenaltyKind, reviewTarget } from "@/domain/review";
-import { checkWeek, isTimeZone, localDay, validateActivity, validateFocusGuard, validateGoal, validateRoutine, validateVision, weekSlots } from "@/domain/plan";
+import { checkWeek, isTimeZone, localDay, newGoalRoom, validateActivity, validateFocusGuard, validateGoal, validateRoutine, validateVision, weekSlots } from "@/domain/plan";
 
-type Result = { error?: string; field?: string } | undefined;
+/** `xp`: progress rewards just earned (goal ladder), for the screen to tell. */
+type Result = { error?: string; field?: string; xp?: number } | undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 async function ready() {
@@ -71,6 +74,24 @@ export async function saveGoal(input: unknown): Promise<Result> {
   return undefined;
 }
 
+/** A new 1-year goal after the plan: the area enters the focus (within the limit) and the goal is saved, accepted. */
+export async function saveNewGoal(input: unknown): Promise<Result> {
+  const u = await ready();
+  const s = await plan.planSnapshot(db(), u.userId);
+  const d = (input ?? {}) as Record<string, unknown>;
+  const room = newGoalRoom(s, String(d.microKey ?? ""));
+  if ("error" in room) return { error: room.error };
+  if (d.priceDecision !== "aceito") return { error: "Nada foi criado. Ajuste a meta ou volte para Metas." };
+  const v = validateGoal(input, room.focus);
+  if (!v.ok) return { error: v.message, field: v.field };
+  await plan.saveFocusGuard(db(), u.userId, room.focus, room.guard);
+  await plan.saveGoal(db(), u.userId, v.goal, v.selfConcordance, localDay(new Date(), s.timezone).date);
+  revalidatePath("/metas");
+  revalidatePath("/hoje");
+  revalidatePath("/semana");
+  return undefined;
+}
+
 export async function addActivity(input: unknown): Promise<Result> {
   const u = await ready();
   const s = await plan.planSnapshot(db(), u.userId);
@@ -123,13 +144,16 @@ export async function complete(instanceId: unknown, version: unknown) {
   return r;
 }
 
-export async function skip(instanceId: unknown, reason?: unknown): Promise<Result> {
+export async function skip(instanceId: unknown, reason?: unknown): Promise<{ error?: string; info?: string } | undefined> {
   const u = await ready();
   if (typeof instanceId !== "string" || !UUID.test(instanceId)) return { error: "Atividade inválida." };
   const s = await plan.planSnapshot(db(), u.userId);
   await plan.skipInstance(db(), u.userId, instanceId, isObstacle(reason) ? reason : null, s.timezone);
+  /* what is avoided goes to Saturday (unless it is exercise, food or rest, or the day was heavy) */
+  const moved = await plan.carryOver(db(), u.userId);
   revalidatePath("/hoje");
-  return undefined;
+  revalidatePath("/semana");
+  return { info: moved ? "Foi para sábado. O que fica para trás não some: vira pendência da semana." : reason === "imprevisto" ? "Tudo bem. Imprevisto não vira cobrança." : "Registrado." };
 }
 
 /** The end-of-day check-in: every pending activity of today and yesterday in one go, plus the optional sentence.
@@ -148,6 +172,7 @@ export async function submitCheckin(entries: unknown, reflection: unknown) {
       if (await plan.skipInstance(db(), u.userId, e.id, isObstacle(e.reason) ? e.reason : null, s.timezone)) skipped++;
     }
   }
+  if (skipped) await plan.carryOver(db(), u.userId);
   const text = String(reflection ?? "").replace(/\s+/g, " ").trim();
   if (text.length >= 2) await plan.saveReflection(db(), u.userId, localDay(new Date(), s.timezone).date, text.slice(0, 280));
   revalidatePath("/hoje");
@@ -197,11 +222,14 @@ export async function measureGoal(goalId: unknown, value: unknown, note?: unknow
   if (!Number.isFinite(v) || Math.abs(v) > 1e9) return { error: "Use um número.", field: "value" };
   const n = typeof note === "string" && note.trim() ? note.trim().slice(0, 280) : null;
   const s = await plan.planSnapshot(db(), u.userId);
-  const ok = await plan.addMeasurement(db(), u.userId, goalId, v, localDay(new Date(), s.timezone).date, n);
+  const today = localDay(new Date(), s.timezone).date;
+  const ok = await plan.addMeasurement(db(), u.userId, goalId, v, today, n);
   if (!ok) return { error: "Esta meta ainda não tem um indicador." };
+  const paid = await settleGoal(db(), u.userId, goalId, today);
   revalidatePath("/metas");
   revalidatePath("/semana");
-  return undefined;
+  revalidatePath("/hoje");
+  return paid.length ? { xp: paid.reduce((n, r) => n + r.amount, 0) } : undefined;
 }
 
 /** The monthly analysis: a reading per number goal and the milestones that are ready, a decision for every goal
@@ -216,6 +244,8 @@ export async function saveMonthly(input: unknown): Promise<Result> {
   if (clarity !== null && (!Number.isInteger(clarity) || clarity < 1 || clarity > 7)) return { error: "Responda de 1 a 7.", field: "clarity" };
   const readings = Array.isArray(i.readings) ? (i.readings as { goalId?: unknown; value?: unknown }[]) : [];
   const milestones = Array.isArray(i.milestones) ? (i.milestones as { goalId?: unknown; done?: unknown }[]) : [];
+  const wheel = Array.isArray((i as { wheel?: unknown }).wheel) ? ((i as { wheel: { key?: unknown; score?: unknown }[] }).wheel) : [];
+  if (wheel.length > 24 || wheel.some((w) => typeof w.key !== "string" || !Number.isInteger(w.score) || (w.score as number) < 0 || (w.score as number) > 10)) return { error: "Notas inválidas." };
   const decisions = Array.isArray(i.decisions) ? (i.decisions as { goalId?: unknown; decision?: unknown; route?: unknown }[]) : [];
   if (readings.length > 10 || milestones.length > 10 || decisions.length > 10) return { error: "Itens demais." };
   for (const r of readings) {
@@ -228,25 +258,48 @@ export async function saveMonthly(input: unknown): Promise<Result> {
   const s = await plan.planSnapshot(db(), u.userId);
   const date = localDay(new Date(), s.timezone).date;
   for (const r of readings as { goalId: string; value: unknown }[]) await plan.addMeasurement(db(), u.userId, r.goalId, NUM(r.value), date, null);
-  for (const m of milestones as { goalId: string; done: unknown[] }[]) for (let k = 0; k < 4; k++) await plan.setMilestone(db(), u.userId, m.goalId, k, m.done[k] === true);
+  /* a milestone whose quarter has not started stays as it was (it cannot be ticked early) */
+  for (const m of milestones as { goalId: string; done: unknown[] }[]) for (let k = 0; k < 4; k++) await plan.setMilestone(db(), u.userId, m.goalId, k, m.done[k] === true, date);
   for (const d of decisions as { goalId: string; decision: plan.Decision; route?: unknown }[]) await plan.decideGoal(db(), u.userId, d.goalId, d.decision, date, typeof d.route === "string" ? d.route.slice(0, 20) : null);
   const note = typeof i.note === "string" && i.note.trim() ? i.note.trim().slice(0, 280) : null;
   await plan.saveMonthlyReview(db(), u.userId, date.slice(0, 8) + "01", recognition, note);
   if (clarity !== null) await plan.savePulse(db(), u.userId, "mensal", clarity);
+  /* the wheel, re-scored for the focus areas: a new complete assessment, so the history shows the change */
+  if (wheel.length) {
+    const ob = await repo.onboardingSnapshot(db(), u.userId);
+    if (ob.scores && ob.scores.length === 24) {
+      const next = [...ob.scores];
+      for (const w of wheel as { key: string; score: number }[]) {
+        const m = microByKey(w.key);
+        if (m && s.focus.includes(w.key)) next[m.index] = w.score;
+      }
+      /* a monthly re-score is a fixed point of the wheel history, like the first one: finalized at once */
+      await repo.saveWheel(db(), u.userId, next, true);
+      await repo.finalizeWheel(db(), u.userId);
+    }
+  }
+  /* the goal ladder: the self-assessment itself, each goal that got closer, quarter points and goals reached */
+  const paid = await settleMonth(db(), u.userId, date, (readings as { goalId: string; value: unknown }[]).map((r) => ({ goalId: r.goalId, value: NUM(r.value) })));
+  for (const g of new Set([...readings, ...milestones].map((x) => x.goalId as string))) paid.push(...(await settleGoal(db(), u.userId, g, date)));
   revalidatePath("/metas");
   revalidatePath("/eu");
   revalidatePath("/hoje");
   revalidatePath("/semana");
-  return undefined;
+  return { xp: paid.reduce((n, r) => n + r.amount, 0) };
 }
 
 export async function toggleMilestone(goalId: unknown, index: unknown, done: unknown): Promise<Result> {
   const u = await ready();
   if (typeof goalId !== "string" || !UUID.test(goalId)) return { error: "Meta inválida." };
-  const ok = await plan.setMilestone(db(), u.userId, goalId, Number(index), done === true);
+  const s = await plan.planSnapshot(db(), u.userId);
+  const today = localDay(new Date(), s.timezone).date;
+  const ok = await plan.setMilestone(db(), u.userId, goalId, Number(index), done === true, today);
+  if (ok === "fechado") return { error: "Este marco só abre quando o trimestre dele começar." };
   if (!ok) return { error: "Marco inválido." };
+  const paid = done === true ? await settleGoal(db(), u.userId, goalId, today) : [];
   revalidatePath("/metas");
-  return undefined;
+  revalidatePath("/hoje");
+  return paid.length ? { xp: paid.reduce((n, r) => n + r.amount, 0) } : undefined;
 }
 
 /** Park or resume a goal outside the monthly analysis (priorities change between analyses too). */

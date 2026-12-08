@@ -1,6 +1,6 @@
 /* Data access for the plan (vision, focus/guard, routine, goals, week) and the daily check-in. Same rule as repo.ts:
    every function takes the signed-in person's id from the session and filters by it. */
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, notInArray, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import * as t from "./schema";
 import type { AxisKey } from "@/domain/taxonomy";
@@ -12,6 +12,9 @@ import { canCheckIn, creditedMinutes, isReturn, penaltyFor, weekStart, isPenalty
 import { cascade, firstOfMonth, milestoneRoute, monthlyDue, routeStatus, type Measurable } from "@/domain/cascade";
 import { checkWeek, weekSlots } from "@/domain/plan";
 import { microByKey } from "@/domain/taxonomy";
+import { EXCUSED, freeStart, lastDayOfWeek, milestoneOpen, milestoneOpensOn, shouldCarry } from "@/domain/daily";
+import { weekCredit } from "@/domain/ladder";
+import { toMin } from "@/domain/capacity";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -154,6 +157,10 @@ export async function instancesBetween(db: Db | Tx, userId: string, from: Date, 
       minimumVersion: t.activities.minimumVersion,
       doneVersion: t.activityInstances.doneVersion,
       skipReason: t.activityInstances.skipReason,
+      /** this row is the copy of an avoided session, placed on the last day of the week */
+      carriedFrom: t.activityInstances.carriedFrom,
+      /** this row was avoided and moved to the last day of the week: it no longer counts as planned here */
+      moved: sql<boolean>`exists (select 1 from activity_instances c where c.carried_from = ${t.activityInstances.id} and c.status <> 'cancelled')`.mapWith(Boolean),
     })
     .from(t.activityInstances)
     .innerJoin(t.activities, eq(t.activities.id, t.activityInstances.activityId))
@@ -177,9 +184,26 @@ export async function totalXp(db: Db | Tx, userId: string): Promise<number> {
 /** Share of the last 7 days' planned sessions that were done (weekly consistency, never a daily streak). */
 async function lastWeekConsistency(tx: Tx, userId: string, before: Date): Promise<number> {
   const from = new Date(before.getTime() - 7 * 86_400_000);
-  const rows = await instancesBetween(tx, userId, from, before);
+  const rows = (await instancesBetween(tx, userId, from, before)).filter((r) => !r.moved);
   if (!rows.length) return 0;
   return rows.filter((r) => r.status === "done").length / rows.length;
+}
+
+/** Planned and done, where a session moved to the last day of the week counts once (as its copy), not twice. */
+export function tally(rows: readonly { status: string; moved: boolean }[]) {
+  const counted = rows.filter((r) => !r.moved);
+  return { planned: counted.length, done: counted.filter((r) => r.status === "done").length };
+}
+
+/** The day's first check-in (a session or a daily action): records the day and pays the comeback bonus after a
+    pause (camp day forgiven). Returns the bonus paid now (0 if the day was already recorded). */
+export async function firstCheckinOfDay(tx: Tx, userId: string, date: string): Promise<number> {
+  const [prev] = await tx.select({ day: t.checkins.day }).from(t.checkins).where(and(eq(t.checkins.userId, userId), lt(t.checkins.day, date))).orderBy(desc(t.checkins.day)).limit(1);
+  const inserted = await tx.insert(t.checkins).values({ userId, day: date }).onConflictDoNothing().returning({ day: t.checkins.day });
+  if (!inserted.length || !prev) return 0;
+  const bonus = comebackBonus(prev.day, date);
+  if (bonus > 0) await tx.insert(t.xpLedger).values({ userId, amount: Math.min(bonus, COMEBACK_BONUS_XP), reason: "retomada" });
+  return bonus;
 }
 
 export type CompleteResult = { ok: true; xp: number; comeback: number; reason?: string; total: number } | { ok: false; error: string };
@@ -211,7 +235,8 @@ export async function completeInstance(db: Db, userId: string, instanceId: strin
     const [earned] = await tx
       .select({ s: sql<string>`coalesce(sum(${t.xpLedger.amount}),0)` })
       .from(t.xpLedger)
-      .where(and(eq(t.xpLedger.userId, userId), eq(t.xpLedger.reason, "atividade"), gte(t.xpLedger.createdAt, from), lt(t.xpLedger.createdAt, to)));
+      /* one daily cap for everything done in the day (sessions and daily actions alike) */
+      .where(and(eq(t.xpLedger.userId, userId), inArray(t.xpLedger.reason, ["atividade", "habito"]), gte(t.xpLedger.createdAt, from), lt(t.xpLedger.createdAt, to)));
     const [wheel] = await tx.select({ scores: t.wheelAssessments.scores }).from(t.wheelAssessments).where(and(eq(t.wheelAssessments.userId, userId), eq(t.wheelAssessments.complete, true))).orderBy(desc(t.wheelAssessments.createdAt)).limit(1);
     const idx = microByKey(inst.microKey)?.index ?? 0;
     const r = xpFor({
@@ -225,14 +250,7 @@ export async function completeInstance(db: Db, userId: string, instanceId: strin
     });
     if (r.xp > 0) await tx.insert(t.xpLedger).values({ userId, amount: r.xp, reason: "atividade", instanceId: inst.id });
 
-    /* first check-in of the day: comeback bonus after a pause (camp day forgiven) */
-    let comeback = 0;
-    const [prev] = await tx.select({ day: t.checkins.day }).from(t.checkins).where(and(eq(t.checkins.userId, userId), lt(t.checkins.day, date))).orderBy(desc(t.checkins.day)).limit(1);
-    const inserted = await tx.insert(t.checkins).values({ userId, day: date }).onConflictDoNothing().returning({ day: t.checkins.day });
-    if (inserted.length && prev) {
-      comeback = comebackBonus(prev.day, date);
-      if (comeback > 0) await tx.insert(t.xpLedger).values({ userId, amount: Math.min(comeback, COMEBACK_BONUS_XP), reason: "retomada" });
-    }
+    const comeback = await firstCheckinOfDay(tx, userId, date);
     return { ok: true as const, xp: r.xp, comeback, ...(r.reason ? { reason: r.reason } : {}), total: await totalXp(tx, userId) };
   });
 }
@@ -258,7 +276,7 @@ export async function saveReflection(db: Db, userId: string, date: string, text:
 export async function weekSummary(db: Db, userId: string, tz: string, now = new Date()) {
   const { date } = localDay(now, tz);
   const rows = await instancesBetween(db, userId, dayRange(addDays(date, -6), tz).from, dayRange(date, tz).to);
-  return { planned: rows.length, done: rows.filter((r) => r.status === "done").length };
+  return tally(rows);
 }
 
 /** What the game shows: real level and XP, and the XP earned since the last visit (marker moved atomically). */
@@ -270,7 +288,10 @@ export async function gameLife(db: Db, userId: string, tz: string) {
     const xp = await totalXp(tx, userId);
     const gainedXp = Math.max(0, xp - (p?.seen ?? 0));
     if (gainedXp > 0) await tx.update(t.profiles).set({ gameXpSeen: xp }).where(eq(t.profiles.userId, userId));
-    return { xp, gainedXp, weekDone: week.done, weekPlanned: week.planned };
+    /* the defence asks 70% of what was due so far (past days, plus what is already done today), not of the whole week */
+    const todayFrom = dayRange(week.today, tz).from;
+    const weekDue = tally(week.rows.filter((r) => r.start < todayFrom || r.status === "done")).planned;
+    return { xp, gainedXp, weekDone: week.done, weekPlanned: week.planned, weekDue };
   });
 }
 
@@ -290,21 +311,34 @@ function confirmedPattern(s: Awaited<ReturnType<typeof planSnapshot>>) {
   return { week: checkWeek(acts, s.routine, s.guard), byId: new Map(confirmed.map((a) => [a.id, a])) };
 }
 
+/** Opening the app keeps the next 7 days filled and moves what was avoided to Saturday. */
 export async function ensureScheduled(db: Db, userId: string, now = new Date()): Promise<number> {
+  const n = await fillSchedule(db, userId, now);
+  await carryOver(db, userId, now);
+  return n;
+}
+
+async function fillSchedule(db: Db, userId: string, now: Date): Promise<number> {
   const s = await planSnapshot(db, userId);
   const pattern = confirmedPattern(s);
   if (!pattern) return 0;
   const { date } = localDay(now, s.timezone);
-  const slots = weekSlots(pattern.week, date, s.timezone, now);
+  /* the weekly planning: in a week the person planned, only the chosen activities are scheduled */
+  const plans = await weekPlansFrom(db, userId, weekStart(date));
+  const slots = weekSlots(pattern.week, date, s.timezone, now).filter((x) => {
+    const chosen = plans.get(weekStart(localDay(x.start, s.timezone).date));
+    return !chosen || chosen.has(x.activityId);
+  });
   if (!slots.length) return 0;
   return db.transaction(async (tx) => {
     /* one scheduler per person at a time: two tabs opening the app never insert the same day twice */
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
     const existing = await tx
-      .select({ activityId: t.activityInstances.activityId, start: sql<string>`lower(${t.activityInstances.slot})`, end: sql<string>`upper(${t.activityInstances.slot})` })
+      .select({ activityId: t.activityInstances.activityId, carriedFrom: t.activityInstances.carriedFrom, start: sql<string>`lower(${t.activityInstances.slot})`, end: sql<string>`upper(${t.activityInstances.slot})` })
       .from(t.activityInstances)
       .where(and(eq(t.activityInstances.userId, userId), inArray(t.activityInstances.status, ["scheduled", "done", "skipped"]), sql`upper(${t.activityInstances.slot}) > ${dayRange(date, s.timezone).from.toISOString()}::timestamptz`));
-    const have = new Set(existing.map((e) => e.activityId + "|" + localDay(new Date(e.start), s.timezone).date));
+    /* a carried copy is extra: it never stands in for that day's own session */
+    const have = new Set(existing.filter((e) => !e.carriedFrom).map((e) => e.activityId + "|" + localDay(new Date(e.start), s.timezone).date));
     const busy = existing.map((e) => [new Date(e.start).getTime(), new Date(e.end).getTime()] as const);
     const missing = slots.filter((x) => !have.has(x.activityId + "|" + localDay(x.start, s.timezone).date) && !busy.some(([a, b]) => x.start.getTime() < b && a < x.end.getTime()));
     if (!missing.length) return 0;
@@ -335,6 +369,7 @@ export async function goalsOverview(db: Db, userId: string, tz: string, now = ne
     .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "done")));
   const { date } = localDay(now, tz);
   const week = await instancesBetween(db, userId, dayRange(weekStart(date), tz).from, dayRange(addDays(weekStart(date), 6), tz).to);
+  const todayFrom = dayRange(date, tz).from;
   const readings = await db.select().from(t.goalMeasurements).where(eq(t.goalMeasurements.userId, userId)).orderBy(asc(t.goalMeasurements.measuredOn), asc(t.goalMeasurements.createdAt));
   const [lastMonthly] = await db.select().from(t.monthlyReviews).where(eq(t.monthlyReviews.userId, userId)).orderBy(desc(t.monthlyReviews.month)).limit(1);
   const followed = s.goals.filter((g) => !g.parkedAt && (measurableOf(g) || g.kind === "marcos") && g.startDate);
@@ -352,7 +387,7 @@ export async function goalsOverview(db: Db, userId: string, tz: string, now = ne
       const m = measurableOf(g);
       const mine = readings.filter((r) => r.goalId === g.id);
       const last = mine.at(-1);
-      const ms = g.kind === "marcos" && g.startDate ? cascade({ baseline: 0, target: 4, startDate: g.startDate }).quarters.map((q, i) => ({ label: q.label, date: q.date, text: g.quarterNotes?.[i] ?? "", done: !!g.milestonesDone?.[i] })) : null;
+      const ms = g.kind === "marcos" && g.startDate ? cascade({ baseline: 0, target: 4, startDate: g.startDate }).quarters.map((q, i) => ({ label: q.label, date: q.date, opensOn: milestoneOpensOn(g.startDate!, i), text: g.quarterNotes?.[i] ?? "", done: !!g.milestonesDone?.[i] })) : null;
       const mr = ms && g.startDate ? milestoneRoute(g.startDate, ms.map((x) => x.done), date) : null;
       return {
       ...g,
@@ -363,8 +398,15 @@ export async function goalsOverview(db: Db, userId: string, tz: string, now = ne
       current: last ? last.value : (g.baseline ?? null),
       route: g.parkedAt ? null : m ? routeStatus(m, last ? { value: last.value, date: last.measuredOn } : null) : mr ? { route: mr.route, expected: mr.due, progress: mr.progress } : null,
       doneMinutes: done.filter((d) => d.goalId === g.id).reduce((m, d) => m + creditedMinutes(d.durationMin, d.version), 0),
-      weekPlanned: week.filter((w) => w.goalId === g.id).length,
-      weekDone: week.filter((w) => w.goalId === g.id && w.status === "done").length,
+      weekPlanned: tally(week.filter((w) => w.goalId === g.id)).planned,
+      weekDone: tally(week.filter((w) => w.goalId === g.id)).done,
+      /* only sessions already past (or done): on a Tuesday, 1 of 5 for the whole week is not "stuck" */
+      weekSoFar: tally(week.filter((w) => w.goalId === g.id && (w.start < todayFrom || w.status === "done"))),
+      /* the week's target (goal ladder): excused skips do not count as planned, a 2-minute version is half */
+      weekGoal: (() => {
+        const rows = week.filter((w) => w.goalId === g.id && !w.moved && !(w.status === "skipped" && w.skipReason && (EXCUSED as readonly string[]).includes(w.skipReason)));
+        return { planned: rows.length, credit: weekCredit(rows) };
+      })(),
       activities: s.activities.filter((a) => a.goalId === g.id).map((a) => ({ id: a.id, title: a.title, durationMin: a.durationMin, days: a.days })),
       };
     }),
@@ -382,7 +424,7 @@ export async function weekView(db: Db, userId: string, tz: string, now = new Dat
     return { date: d, items: rows.filter((r) => localDay(r.start, tz).date === d) };
   });
   const [review] = await db.select().from(t.weeklyReviews).where(and(eq(t.weeklyReviews.userId, userId), eq(t.weeklyReviews.weekStart, start)));
-  return { today: date, weekStart: start, days, planned: rows.length, done: rows.filter((r) => r.status === "done").length, rows, review: review ?? null };
+  return { today: date, weekStart: start, days, ...tally(rows), rows, review: review ?? null };
 }
 
 export async function saveWeeklyReview(
@@ -437,8 +479,9 @@ export async function yesterdayPenalty(db: Db, userId: string, tz: string, now =
     return { welcome: true as const };
   }
   const items = await instancesBetween(db, userId, dayRange(day, tz).from, dayRange(day, tz).to);
-  const missed = items.filter((i) => i.status !== "done").length;
-  const heavy = items.some((i) => i.skipReason === "vida_pesada");
+  /* a session moved to Saturday is not a miss yet: it is still owed this week */
+  const missed = items.filter((i) => i.status !== "done" && !i.moved).length;
+  const heavy = items.some((i) => i.skipReason === "vida_pesada" || i.skipReason === "imprevisto");
   const kind = (row && isPenaltyKind(row.kind) ? row.kind : s.penaltyKind) as PenaltyKind;
   const amount = penaltyFor(missed, kind, heavy);
   if (amount === 0) {
@@ -456,8 +499,15 @@ export async function completePenalty(db: Db, userId: string, day: string) {
 }
 
 /* ---------------------------------------------------------------- milestones, decisions, parking, pulses */
-export async function setMilestone(db: Db, userId: string, goalId: string, index: number, done: boolean) {
+/** Ticks or unticks a quarterly milestone. A milestone can only be ticked once its quarter has started (owner,
+    2026-12-07: the fourth milestone is not "done" in the first month); unticking is always allowed. */
+export async function setMilestone(db: Db, userId: string, goalId: string, index: number, done: boolean, today: string): Promise<boolean | "fechado"> {
   if (!Number.isInteger(index) || index < 0 || index > 3) return false;
+  if (done) {
+    const [g] = await db.select({ startDate: t.goals.startDate }).from(t.goals).where(and(eq(t.goals.id, goalId), eq(t.goals.userId, userId)));
+    if (!g?.startDate) return false;
+    if (!milestoneOpen(g.startDate, index, today)) return "fechado";
+  }
   const r = await db.execute(sql`update goals set milestones_done[${index + 1}] = ${done} where id = ${goalId} and user_id = ${userId} and kind = 'marcos' returning id`);
   return (r.rowCount ?? r.rows?.length ?? 0) > 0;
 }
@@ -537,7 +587,7 @@ export async function monthView(db: Db, userId: string, month: string | null, no
         }),
       });
     } else {
-      days.push({ date: d, projected: false, items: rows.filter((r) => localDay(r.start, tz).date === d).map((r) => ({ id: r.id, start: r.start, title: r.title, microKey: r.microKey, status: r.status, doneVersion: r.doneVersion })) });
+      days.push({ date: d, projected: false, items: rows.filter((r) => !r.moved && localDay(r.start, tz).date === d).map((r) => ({ id: r.id, start: r.start, title: r.title, microKey: r.microKey, status: r.status, doneVersion: r.doneVersion })) });
     }
   }
   const prev = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
@@ -560,4 +610,76 @@ export async function touchSeen(db: Db, userId: string, now = new Date()) {
 export async function hasReview(db: Db, userId: string, weekStartDate: string): Promise<boolean> {
   const [r] = await db.select({ w: t.weeklyReviews.weekStart }).from(t.weeklyReviews).where(and(eq(t.weeklyReviews.userId, userId), eq(t.weeklyReviews.weekStart, weekStartDate)));
   return !!r;
+}
+
+/* ---------------------------------------------------------------- weekly planning (owner, 2026-12-07) */
+/** The plans the person made for this week and the ones after it, as sets of chosen activity ids. */
+export async function weekPlansFrom(db: Db | Tx, userId: string, fromWeek: string) {
+  const rows = await db.select().from(t.weekPlans).where(and(eq(t.weekPlans.userId, userId), gte(t.weekPlans.weekStart, fromWeek)));
+  return new Map(rows.map((r) => [r.weekStart, new Set(r.activityIds)]));
+}
+
+export async function weekPlanFor(db: Db, userId: string, week: string): Promise<string[] | null> {
+  const [r] = await db.select().from(t.weekPlans).where(and(eq(t.weekPlans.userId, userId), eq(t.weekPlans.weekStart, week)));
+  return r?.activityIds ?? null;
+}
+
+/** Saves the chosen activities for a week. Sessions of that week that were scheduled for activities left out, and
+    have not happened yet, are cancelled; the scheduler fills in the chosen ones the next time the app is opened. */
+export async function saveWeekPlan(db: Db, userId: string, week: string, ids: string[], now = new Date()) {
+  await db.transaction(async (tx) => {
+    await tx.insert(t.weekPlans).values({ userId, weekStart: week, activityIds: ids }).onConflictDoUpdate({ target: [t.weekPlans.userId, t.weekPlans.weekStart], set: { activityIds: ids, createdAt: now } });
+    const [p] = await tx.select({ tz: t.profiles.timezone }).from(t.profiles).where(eq(t.profiles.userId, userId));
+    const tz = p?.tz ?? "America/Sao_Paulo";
+    const from = dayRange(week, tz).from, to = dayRange(addDays(week, 6), tz).to;
+    const left = ids.length ? notInArray(t.activityInstances.activityId, ids) : sql`true`;
+    await tx
+      .update(t.activityInstances)
+      .set({ status: "cancelled" })
+      .where(and(eq(t.activityInstances.userId, userId), eq(t.activityInstances.status, "scheduled"), sql`${t.activityInstances.carriedFrom} is null`, left, sql`lower(${t.activityInstances.slot}) >= greatest(${from.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz)`, sql`lower(${t.activityInstances.slot}) < ${to.toISOString()}::timestamptz`));
+  });
+}
+
+/* ---------------------------------------------------------------- what is avoided accumulates */
+/** Sessions of the current week that were skipped, or left without a record once the check-in window closed, get a
+    copy on Saturday at the first free time between waking and sleeping (exercise, food and rest never pile up; a
+    "vida pesada" day never carries). Safe to call on every visit: one copy per original (unique index). */
+export async function carryOver(db: Db, userId: string, now = new Date()): Promise<number> {
+  const s = await planSnapshot(db, userId);
+  if (!s.routine) return 0;
+  const tz = s.timezone;
+  const { date } = localDay(now, tz);
+  const start = weekStart(date), last = lastDayOfWeek(date);
+  if (date >= last) return 0;
+  const rows = await instancesBetween(db, userId, dayRange(start, tz).from, dayRange(addDays(last, -1), tz).to);
+  const parked = new Set(s.goals.filter((g) => g.parkedAt).map((g) => g.id));
+  const todo = rows.filter((r) => !r.moved && !(r.goalId && parked.has(r.goalId)) && shouldCarry({ day: localDay(r.start, tz).date, status: r.status, microKey: r.microKey, carriedFrom: r.carriedFrom, skipReason: r.skipReason }, date));
+  if (!todo.length) return 0;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
+    const sat = await instancesBetween(tx, userId, dayRange(last, tz).from, dayRange(last, tz).to);
+    const midnight = zonedInstant(last, 0, tz).getTime();
+    const busy: [number, number][] = sat.filter((r) => r.status !== "skipped").map((r) => [(r.start.getTime() - midnight) / 60_000, (r.end.getTime() - midnight) / 60_000]);
+    let n = 0;
+    for (const r of todo) {
+      const at = freeStart(busy, r.durationMin, toMin(s.routine!.sleepEnd), toMin(s.routine!.sleepStart));
+      if (at === null) break;
+      const st = zonedInstant(last, at, tz), en = zonedInstant(last, at + r.durationMin, tz);
+      const ins = await tx.insert(t.activityInstances).values({ userId, activityId: r.activityId, carriedFrom: r.id, slot: `[${st.toISOString()},${en.toISOString()})` }).onConflictDoNothing().returning({ id: t.activityInstances.id });
+      if (ins.length) { busy.push([at, at + r.durationMin]); n++; }
+    }
+    return n;
+  });
+}
+
+/* ---------------------------------------------------------------- starred goals */
+export async function setStarred(db: Db, userId: string, goalId: string, starred: boolean) {
+  const rows = await db.update(t.goals).set({ starred }).where(and(eq(t.goals.id, goalId), eq(t.goals.userId, userId))).returning({ id: t.goals.id });
+  return rows.length > 0;
+}
+
+/** Weekly reviews saved, by the Sunday of the week they were about (for the gold marks of the month view). */
+export async function reviewedWeeks(db: Db, userId: string): Promise<Set<string>> {
+  const rows = await db.select({ w: t.weeklyReviews.weekStart }).from(t.weeklyReviews).where(eq(t.weeklyReviews.userId, userId));
+  return new Set(rows.map((r) => r.w));
 }

@@ -11,7 +11,7 @@ export default async function Page() {
   const u = await requireUser();
   return (
     <main className="shell app">
-      <div className="top"><span className="brand">LIFE QUEST</span><Link className="small" href="/eu">Voltar</Link></div>
+      <div className="top"><span className="brand">LIFE QUEST</span><Link className="linkbtn" href="/eu">Voltar</Link></div>
       <h1>Sua <em>conta</em></h1>
       <p className="small">{u.email}</p>
       <div className="panel stack">
