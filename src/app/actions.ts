@@ -17,6 +17,7 @@ import { READINESS_KEYS, type Readiness } from "@/domain/motivation";
 import { discoveryTurn } from "@/ai/discovery-agent";
 import { provider } from "@/ai/provider";
 import { fallbackFollowUp, fallbackQuestion, nextAction, MAX_TURNS, QUESTION_COUNT } from "@/domain/discovery";
+import { tidy } from "@/domain/text";
 
 export type FormState = { error?: string; field?: string; email?: string; name?: string } | undefined;
 
@@ -183,7 +184,7 @@ export async function answerStartPulse(value: unknown): Promise<{ error?: string
 
 export async function answerDiscovery(position: unknown, answer: unknown): Promise<DiscoveryView | { error: string }> {
   const u = await requireUser();
-  const text = String(answer ?? "").trim();
+  const text = tidy(String(answer ?? ""), "frase");
   const pos = Number(position);
   if (!Number.isInteger(pos) || pos < 0 || pos >= MAX_TURNS) return { error: "Pergunta inválida. Recarregue a página." };
   if (await repo.safetyPaused(db(), u.userId)) return PAUSED;

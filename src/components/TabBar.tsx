@@ -2,7 +2,7 @@
 /* The app's bottom navigation: five places, always one tap away, sized for the thumb. */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { PixelIcon } from "./PixelIcon";
+import { NavIcon } from "./NavIcon";
 
 const TABS = [
   { href: "/hoje", label: "Hoje", icon: "hoje", also: ["/checkin", "/acoes"] },
@@ -20,7 +20,7 @@ export function TabBar() {
         const on = path === t.href || path.startsWith(t.href + "/") || t.also.some((a) => path.startsWith(a));
         return (
           <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className="tab">
-            <PixelIcon name={t.icon} />
+            <NavIcon name={t.icon} />
             <span>{t.label}</span>
           </Link>
         );

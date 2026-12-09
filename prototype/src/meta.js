@@ -34,12 +34,12 @@ function metaState() {
     v: 1, bag: BAG, stash: STASH, equip, seen: [...SEEN].slice(-200),
     coins: G.coins - META.base,
     chests: CHESTS.filter(c => c.open || c.found).map(c => c.id + (c.open ? ':o' : ':f')),
-    shop: META.shop, inf: INFUSE, introSeen: META.introSeen, scene: SCENE === 'smithy' ? 'forest' : SCENE, sceneAt: META.sceneAt, openedAt: META.openedAt,
+    shop: META.shop, inf: INFUSE, introSeen: META.introSeen, scene: SCENE === 'smithy' ? 'forest' : SCENE, sceneAt: META.sceneAt, openedAt: META.openedAt, demo: !!META.demoSeeded, gob: META.gob || {},
   };
 }
 function metaLoad(S) {
   if (!S || S.v !== 1) return;
-  const fill = (dst, src) => { for (const k of Object.keys(dst)) delete dst[k]; for (const [k, n] of Object.entries(src || {})) if (ITEM[k] && n > 0) dst[k] = Math.min(99, n | 0); };
+  const fill = (dst, src) => { for (const k of Object.keys(dst)) delete dst[k]; for (const [k, n] of Object.entries(src || {})) if ((ITEM[k] || upgradedItem(k)) && n > 0) dst[k] = Math.min(99, n | 0); };
   fill(BAG, S.bag); fill(STASH, S.stash);
   for (const id of S.seen || []) SEEN.add(id);
   const sp = G.hero.spec;
@@ -47,7 +47,7 @@ function metaLoad(S) {
   G.coins = Math.max(0, META.base + (S.coins | 0));
   for (const t of S.chests || []) { const [id, st] = t.split(':'), c = CHESTS.find(c => c.id === id); if (c) { c.found = true; if (st === 'o') { c.open = true; c.openT = 9; } } }
   META.shop = S.shop || null; Object.assign(INFUSE, S.inf || {});
-  META.introSeen = !!S.introSeen; META.sceneAt = S.sceneAt || 0; META.openedAt = S.openedAt || 0;
+  META.introSeen = !!S.introSeen; META.sceneAt = S.sceneAt || 0; META.openedAt = S.openedAt || 0; META.demoSeeded = !!S.demo; META.gob = S.gob || {};
 }
 function metaSave(force) {
   if (!window.LQ_LIFE) return;
@@ -90,8 +90,11 @@ function metaBoot() {
   const want = L && L.state && L.state.scene;
   const quiet = META.introSeen && META.openedAt && Date.now() - META.openedAt < 6 * 3600 * 1000;
   META.openedAt = Date.now();
-  if (want === 'forest') setScene('forest').then(() => {});
-  else arrive('city', { intro: !META.introSeen, title: !quiet });
+  /* the portal only when the hero changes scenario, and on the very first arrival (owner, 2026-12-08, part 7):
+     coming back to the world finds the hero where it was */
+  const first = !META.introSeen;
+  if (want === 'forest') { META.loadArrive = { intro: first, title: !quiet, portal: first }; setScene('forest').then(() => {}); }
+  else arrive('city', { intro: first, title: !quiet, portal: first });
   updateStatus();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') metaSave(); });
   window.addEventListener('pagehide', () => metaSave());
@@ -119,7 +122,8 @@ async function arrive(name, o = {}) {
   const sc = sceneOf(name), cine = $('cine'), reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   heroTitle();
   /* the hero is not in the world yet: it arrives through the portal once the title is gone (owner, 2026-12-08) */
-  { const h0 = curHero(); if (h0) h0.arriving = true; }
+  const portal = o.portal !== false;
+  { const h0 = curHero(); if (h0) { h0.arriving = portal; if (!portal) { h0.hidden = false; h0.dropY = 0; } } }
   if (o.title !== false) {
     cine.hidden = false; cine.classList.remove('out');
     $('cineSub').textContent = '';
@@ -130,7 +134,7 @@ async function arrive(name, o = {}) {
     await wait(reduce ? 50 : 650);
     cine.hidden = true; cine.classList.remove('out');
   }
-  dropHero();
+  if (portal) dropHero(); else { A.manual = false; followBtn(); }
   CINE.on = false;
   if (META.news) { const n = META.news; META.news = ''; setTimeout(() => showToast(n), 900); }
   if (o.intro) setTimeout(() => tutorial(), reduce ? 200 : 2600);
@@ -261,16 +265,23 @@ function buildScenes() {
 function metaArrived(name, from) {
   heroTitle();
   if (name === 'smithy' || from === 'smithy') return;
-  arrive(name, { intro: false });
+  const o = META.loadArrive; META.loadArrive = null;
+  arrive(name, o || { intro: false, portal: true });
 }
 
 /* ---------------------------------------------------------------- the map: places, people and shops */
 function pois() {
   if (SCENE === 'forest' || SCENE === 'smithy') return [
     { k: 'shop', x: -5.6, y: 21.5, name: 'Banca da Lia', sub: 'Poções, chaves e roupas · estoque novo a cada 8h', go: () => openShop('market') },
-    { k: 'shop', x: -7.25, y: 30.7, name: 'Forja do Bruno', sub: 'Armas e infusão de armas', go: () => { if (SCENE !== 'smithy') setScene('smithy').then(() => openForge()); else openForge(); } },
+    { k: 'shop', x: -8.2, y: 27.6, name: 'Forja do Bruno', sub: 'Armas e infusão de armas', go: () => { if (SCENE !== 'smithy') setScene('smithy').then(() => openForge()); else openForge(); } },
     { k: 'base', x: 28.1, y: 28.7, name: 'Baú do acampamento', sub: 'Guardar o que sobra da mochila', go: () => openStash() },
     ...KP.people.filter(p => !p.guard).map(p => ({ k: 'npc', x: p.x, y: p.y, name: p.name, sub: '“' + p.lines[0] + '”', go: () => lookAt(p.x, p.y, p.name + ': ' + p.lines[Math.floor(Math.random() * p.lines.length)]) })),
+    { k: 'place', x: -22.6, y: 38.4, name: 'Porto', sub: 'Navios, o cais e o farol, ao sul da cidade', go: () => lookAt(-22.6, 38.4) },
+    { k: 'place', x: -24.8, y: 24.8, name: 'Praça do Rio', sub: 'A cidade nova, do outro lado do rio', go: () => lookAt(-24.8, 24.8) },
+    { k: 'place', x: 11.6, y: -33.0, name: 'Academia Arcana', sub: 'A escola de magia atrás das montanhas', go: () => lookAt(11.6, -33.0) },
+    { k: 'place', x: KG.passX, y: -19.0, name: 'Passagem das montanhas', sub: 'A trilha até a Academia Arcana', go: () => lookAt(KG.passX, -19.0) },
+    { k: 'place', x: KG.mill[0], y: KG.mill[1], name: 'Moinho da fazenda', sub: 'A fazenda cresceu: trigo, couve e abóbora', go: () => lookAt(KG.mill[0], KG.mill[1]) },
+    ...GOB_VILLAGES.map(v => ({ k: 'gob', x: v.c[0], y: v.c[1], name: v.name, sub: v.tint ? 'Nível ' + v.lvl + ' · desafie quando estiver em dia' : 'Marcha sobre o reino nas guerras', go: () => { lookAt(v.c[0], v.c[1]); if (v.tint) challengeVillage(v.id); } })),
     { k: 'place', x: -4.2, y: -5.6, name: 'Campo de treino', sub: 'Os soldados treinam para a guerra', go: () => lookAt(-4.2, -5.6) },
   ];
   return [
@@ -299,7 +310,7 @@ function buildPois() {
 function drawPois(ctx, k, S) {
   for (const p of pois()) {
     const [px, py] = proj(S.cam, p.x, p.y, 0), X = px * k, Y = py * k;
-    ctx.fillStyle = p.k === 'shop' ? '#f2b24a' : p.k === 'base' ? '#86c97f' : p.k === 'npc' ? '#63e6ff' : '#ebe6da';
+    ctx.fillStyle = p.k === 'gob' ? '#ff7a6b' : p.k === 'shop' ? '#f2b24a' : p.k === 'base' ? '#86c97f' : p.k === 'npc' ? '#63e6ff' : '#ebe6da';
     ctx.strokeStyle = '#0d1016'; ctx.lineWidth = 3;
     if (p.k === 'shop' || p.k === 'base') { ctx.strokeRect(X - 7, Y - 7, 14, 14); ctx.fillRect(X - 7, Y - 7, 14, 14); }
     else { ctx.beginPath(); ctx.arc(X, Y, 6, 0, TAU); ctx.stroke(); ctx.fill(); }
@@ -368,9 +379,10 @@ function openForge(tab) {
   const body = modalHead('Forja do Bruno', 'Bruno, o ferreiro');
   const tabs = document.createElement('div'); tabs.className = 'menu-tabs';
   const cur = tab || 'infundir';
-  for (const [k, l] of [['infundir', 'Infundir arma'], ['comprar', 'Comprar']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.setAttribute('aria-selected', k === cur); b.addEventListener('click', () => openForge(k)); tabs.append(b); }
+  for (const [k, l] of [['infundir', 'Infundir arma'], ['fundir', 'Fundir repetidos'], ['comprar', 'Comprar']]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.setAttribute('aria-selected', k === cur); b.addEventListener('click', () => openForge(k)); tabs.append(b); }
   body.append(tabs);
   if (cur === 'comprar') { renderShop('smith', body, () => openForge('comprar')); return; }
+  if (cur === 'fundir') { renderFusion(body); return; }
   const note = document.createElement('p'); note.className = 'note';
   note.textContent = 'Cada infusão adiciona uma carga. A cada 3 cargas a arma sobe de nível (+ataque); no nível 3 ela fica Flamejante, no 6 Rúnica e no 9 Astral.';
   body.append(note);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inSentence, tidy, tidyList } from "./text";
+import { inSentence, tidy, tidyList, tidyTyped } from "./text";
 
 describe("tidy", () => {
   it("fixes spacing, capitals and the final period of a sentence", () => {
@@ -43,5 +43,19 @@ describe("moments", () => {
     expect(anchorPhrase("escovar os dentes de manhã")).toBe("Depois de escovar os dentes de manhã");
     expect(anchorPhrase("Ao acordar")).toBe("Ao acordar");
     expect(anchorPhrase("  ")).toBeNull();
+  });
+});
+
+describe("text typed the wrong way (owner, 2026-12-08, part 10)", () => {
+  it("fixes more unambiguous accent slips and leaves ambiguous verb forms alone", () => {
+    expect(tidy("levar a crianca no onibus e ver o horario", "titulo")).toBe("Levar a criança no ônibus e ver o horário");
+    expect(tidy("musculacao com mais disciplina e paciencia")).toBe("Musculação com mais disciplina e paciência.");
+    expect(tidy("ele publica e experiencia", "titulo")).toBe("Ele publica e experiencia");
+  });
+  it("tidies a field as it is left, keeping the ending the person chose", () => {
+    expect(tidyTyped("  correr   no parque ,depois do cafe ")).toBe("Correr no parque, depois do café");
+    expect(tidyTyped("foi um dia bom.")).toBe("Foi um dia bom.");
+    expect(tidyTyped("vou conseguir ?")).toBe("Vou conseguir?");
+    expect(tidyTyped("   ")).toBe("");
   });
 });

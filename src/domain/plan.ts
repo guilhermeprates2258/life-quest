@@ -292,21 +292,25 @@ export function validateActivity(input: unknown, ctx: { focus: readonly string[]
 export interface WeekCheck {
   days: { day: number; plan: DayPlan }[];
   guards: { micro: string; protected: boolean }[];
-  /** activities that do not fit on at least one of their days */
+  /** activities that have no free window on at least one of their days */
   leftOut: string[];
+  /** days planned past the recommended daily ceiling: allowed, with a warning (owner, 2026-12-08, part 8) */
+  overDays: { day: number; overMin: number }[];
   ok: boolean;
 }
 
-/** Runs the scheduler for each weekday and the guard check. The plan is confirmed only when every guard area has an
-    activity and nothing was left out: what does not fit goes back to the person as a decision, never squeezed in. */
+/** Runs the scheduler for each weekday and the guard check. The plan is confirmed when every guard area has an
+    activity and every activity found a free window. Going past the daily ceiling is allowed and shown as a warning
+    (owner, 2026-12-08, part 8: "ele não permite que eu passe do tempo"); overlapping or impossible times are not. */
 export function checkWeek(acts: readonly (ActivityDraft & { id: string })[], r: Routine, guardKeys: readonly string[]): WeekCheck {
   const days = [0, 1, 2, 3, 4, 5, 6].map((day) => {
     const reqs: ActivityRequest[] = acts.filter((a) => a.days & (1 << day)).map((a) => ({ id: a.id, durationMin: a.durationMin, period: a.period, protectsGuard: a.protectsGuard }));
-    return { day, plan: planDay(reqs, r) };
+    return { day, plan: planDay(reqs, r, { allowOver: true }) };
   });
   const leftOut = [...new Set(days.flatMap((d) => d.plan.leftOut.map((l) => l.activity.id)))];
   const guards = checkGuards(acts.map((a) => ({ micro: a.microKey })), guardKeys);
-  return { days, guards, leftOut, ok: acts.length > 0 && leftOut.length === 0 && guards.every((g) => g.protected) };
+  const overDays = days.map((d) => ({ day: d.day, overMin: d.plan.usedMin - d.plan.capacity.ceilingMin })).filter((d) => d.overMin > 0);
+  return { days, guards, leftOut, overDays, ok: acts.length > 0 && leftOut.length === 0 && guards.every((g) => g.protected) };
 }
 
 export function microLabel(key: string): string {

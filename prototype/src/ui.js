@@ -65,8 +65,10 @@ function addFeed(e) {
   while (f.children.length > 30) f.lastChild.remove();
 }
 function showToast(msg) {
-  const t = $('toast'); t.textContent = msg; t.hidden = false; t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
-  clearTimeout(UIS.toastT); UIS.toastT = setTimeout(() => { t.hidden = true; }, 2600);
+  /* long messages stay longer, so they can be read to the end */
+  const ms = Math.max(2600, Math.min(7000, msg.length * 65));
+  const t = $('toast'); t.textContent = msg; t.hidden = false; t.style.animationDuration = ms + 'ms'; t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
+  clearTimeout(UIS.toastT); UIS.toastT = setTimeout(() => { t.hidden = true; }, ms);
 }
 
 /* ---------------------------------------------------------------- inventory overlay */
@@ -193,16 +195,30 @@ function updateBubbles() {
     const sx = ((t.bb[0] + t.bb[2]) / 2 - A.vxR) * A.scale, sy = (t.bb[1] - A.vyR) * A.scale - 6;
     if (sx < 20 || sy < 30 || sx > box.clientWidth - 20 || sy > box.clientHeight) continue;
     const d = box.children[n++]; d.hidden = false; d.textContent = t.text; d.className = 'bub' + (t.id === 'gob' ? ' gob' : '');
-    d.style.left = sx + 'px'; d.style.top = sy + 'px';
+    /* the whole bubble stays on the screen (owner, 2026-12-08, part 11: "textos continuam fora da tela"); the tail still points at the speaker */
+    const W = box.clientWidth, w = d.offsetWidth, left = Math.max(6, Math.min(W - w - 6, sx - w / 2)), top = Math.max(d.offsetHeight + 4, sy);
+    d.style.left = left + 'px'; d.style.top = top + 'px'; d.style.setProperty('--ax', Math.max(10, Math.min(w - 10, sx - left)) + 'px');
   }
   for (; n < box.children.length; n++) box.children[n].hidden = true;
 }
 /* ---------------------------------------------------------------- clicking people and things */
+/* a square box in the middle of the screen asks first (owner, 2026-12-08, part 11: "deve abrir um menu na tela quadrado
+   dizendo entrar na loja da lia?") */
+function askEnter(title, who, question, onYes, yesLabel) {
+  const box = $('askBox'); $('askYes').textContent = yesLabel || 'Entrar';
+  $('askTitle').textContent = title; $('askWho').textContent = who; $('askQ').textContent = question;
+  box.hidden = false;
+  const close = () => { box.hidden = true; };
+  $('askYes').onclick = () => { close(); onYes(); };
+  $('askNo').onclick = close;
+  $('askYes').focus({ preventScroll: true });
+}
 function clickNpc(id) {
-  if (id === 'merchant') { if (!RU.said.merchant) talkTo('merchant'); openShop('market'); }
-  else if (id === 'smith' || id === 'forge') setScene('smithy');
+  if (id === 'merchant') askEnter('Banca da Lia', 'Lia, a mercadora', 'Entrar na loja da Lia?', () => { if (!RU.said.merchant) talkTo('merchant'); openShop('market'); });
+  else if (id === 'smith' || id === 'forge') askEnter('Forja do Bruno', 'Bruno, o ferreiro', 'Entrar na forja do Bruno?', () => openForge());
   else if (id === 'smithIn') openForge();
   else if (id === 'stash') openStash();
+  else if (id.startsWith('gob_')) challengeVillage(id.slice(4));
   else talkTo(id);
 }
 function walkToChest(id) {
@@ -237,24 +253,7 @@ function openShop(kind) {
     o.append(c, t, btn); grid.append(o);
   }
 }
-/* ---------------------------------------------------------------- base chest: move spare items between bag and chest */
-function openStash() {
-  const body = modalHead('Baú da base', 'Clique num item para levar de um lado para o outro'), wrap = document.createElement('div'); wrap.className = 'stash'; body.append(wrap);
-  const sp = G.hero.spec, equipped = new Set(EQUIP_SLOTS.map(k => sp[k]).filter(Boolean));
-  const side = (title, src, dst, canMove) => {
-    const col = document.createElement('div'), h = document.createElement('h4'), g = document.createElement('div'); g.className = 'bag';
-    h.textContent = title; col.append(h, g);
-    for (const id of Object.keys(src).sort((a, b) => RORDER[ITEM[a].r] - RORDER[ITEM[b].r])) {
-      const b = cellEl(id, 56); if (src[id] > 1) { const c = document.createElement('span'); c.className = 'cnt'; c.textContent = '×' + src[id]; b.append(c); }
-      if (src === BAG && equipped.has(id)) { const e = document.createElement('span'); e.className = 'eqd'; e.textContent = 'E'; b.append(e); b.title += ' (equipado: não vai para o baú)'; }
-      b.addEventListener('click', () => { if (!canMove(id)) return; dst[id] = (dst[id] || 0) + src[id]; delete src[id]; openStash(); if (A.open) buildSlots(); });
-      g.append(b);
-    }
-    return col;
-  };
-  wrap.append(side('Mochila ' + bagUsed() + '/' + BAG_MAX, BAG, STASH, id => { if (equipped.has(id)) { showToast('Tire o item do herói antes de guardar'); return false; } return true; }),
-    side('Baú', STASH, BAG, id => { if (!BAG[id] && bagUsed() >= BAG_MAX) { showToast('A mochila está cheia'); return false; } return true; }));
-}
+/* the base chest is in chest.js */
 function buildPenalties() {
   const card = $('penCard'), ul = $('pens');
   card.hidden = !G.penalties.length; ul.textContent = '';
@@ -448,6 +447,7 @@ async function boot2() {
     if (x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) openEquip();
   });
   lab.remove();
+  padBoot();
   log('Bom dia. O herói vai saquear o mercado antes que a horda volte.', 'sys');
   lifeApply();
   metaBoot();
@@ -483,7 +483,7 @@ function heroInYard() { const h = G.hero; return !h.hidden && h.x > YARD.x0 + 0.
 function step(dt, now) {
   if (A.switching) return;
   dropTick(dt);
-  if (SCENE !== 'city') { SCENE === 'smithy' ? smithyTick(dt) : ruinsTick(dt); partsUpdate(dt); followCam(dt); renderWorld(now, dt); blit(now); updateBubbles(); if (A.open) renderCloseup(dt); if ((G.time * 2 | 0) !== UIS.hudT) { UIS.hudT = G.time * 2 | 0; updateHUD(); } return; }
+  if (SCENE !== 'city') { padTick(); SCENE === 'smithy' ? smithyTick(dt) : ruinsTick(dt); partsUpdate(dt); followCam(dt); renderWorld(now, dt); blit(now); updateBubbles(); if (A.open) renderCloseup(dt); if ((G.time * 2 | 0) !== UIS.hudT) { UIS.hudT = G.time * 2 | 0; updateHUD(); } return; }
   tick(dt);
   if (!G.firstHorde && G.time > 8 && heroInYard()) { G.firstHorde = true; startHorde(true); }
   followCam(dt);

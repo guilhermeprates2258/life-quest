@@ -229,6 +229,8 @@ export async function exportUserData(db: Db, userId: string) {
     habits: await db.select().from(t.habits).where(mine(t.habits)),
     habitLogs: await db.select().from(t.habitLogs).where(mine(t.habitLogs)),
     weekPlans: await db.select().from(t.weekPlans).where(mine(t.weekPlans)),
+    tasks: await db.select().from(t.tasks).where(mine(t.tasks)),
+    objectives: await db.select().from(t.objectives).where(mine(t.objectives)),
     xp: await db.select().from(t.xpLedger).where(mine(t.xpLedger)),
     game: (await db.select().from(t.gameStates).where(mine(t.gameStates)))[0] ?? null,
     gameFinds: await db.select().from(t.gameFinds).where(mine(t.gameFinds)),

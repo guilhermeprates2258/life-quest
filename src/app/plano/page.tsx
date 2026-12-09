@@ -73,7 +73,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   }
 
   return (
-    <main className="shell">
+    <main className={step === "semana" ? "shell shell-wide" : "shell"}>
       <div className="top">
         <span className="brand">LIFE QUEST</span>
         <Link className="small" href="/conta">Conta</Link>

@@ -19,8 +19,8 @@ function ruinsInit() {
   RU.foes = [['goblin', 25.6, 11.4], ['goblin', 27.6, 12.0], ['goblin', 21.8, 13.4], ['demon', 16.6, 10.4], ['brute', 12.6, 20.6]]
     .map(([k, x, y], i) => ({ k, id: 'f' + i, home: [x, y], x, y, face: Math.PI, hp: FOE_DEF[k].hp, st: 'idle', t: Math.random() * 3, atkT: 1, flash: 0, dead: 0 }));
   RU.npcs = [
-    { k: 'merchant', id: 'merchant', name: 'Lia, a mercadora', x: -5.6, y: 21.5, left: false, t: 0, lines: ['Poções frescas!', 'Clique para comprar.', 'Olha a mercadoria!'] },
-    { k: 'smith', id: 'smith', name: 'Bruno, o ferreiro', x: -6.7, y: 31.7, left: false, t: 0, lines: ['O ferro está quente!', 'Entre na forja.', 'Espadas novas, vem ver!'] },
+    { k: 'merchant', id: 'merchant', name: 'Lia, a mercadora', x: -6.75, y: 23.1, left: false, t: 0, lines: ['Quer ver minhas poções?', 'Precisa de chaves ou roupas?', 'Toque em mim e entre na loja!'] },
+    { k: 'smith', id: 'smith', name: 'Bruno, o ferreiro', x: -7.35, y: 26.95, left: true, t: 0, lines: ['Quer uma arma nova?', 'Tem itens repetidos? Eu fundo!', 'Toque em mim e entre na forja!'] },
     { k: 'critter', id: 'critter', name: 'Criatura da sorte', x: 24.6, y: 22.2, left: false, t: 0, wander: true, lines: ['...!', '♪'] },
   ];
   RU.pets = [[33.6, 29.4], [34.4, 30.6], [32.8, 31.1], [35.1, 29.2]].map(([x, y], i) => ({ k: 'sheep', x, y, home: [x, y], t: i * 0.7, left: i % 2 === 0, goal: null, wait: 1 + i }));
@@ -48,13 +48,17 @@ function ruinsTick(dt) {
   for (const p of RU.pets) petUpdate(p, dt);
   if (G.hp < maxHp()) G.hp = Math.min(maxHp(), G.hp + (Math.hypot(h.x - CAMP.home[0], h.y - CAMP.home[1]) < 2.5 ? 3 : 0.4) * dt);
   peopleTick(dt);
+  RU.sparkT = (RU.sparkT || 0) + dt;
+  if (RU.sparkT > 1.4) { RU.sparkT = 0; const F = KG.forge; sparks(F.x1 + 0.75, F.y0 + 0.65, 0.5, 6); }
   warTick(dt);
   if (h.dead) { h.dead -= dt; h.anim = 'hurt'; if (h.dead < 1.2) h.hidden = true; if (h.dead <= 0) { h.dead = 0; h.hidden = false; h.x = CAMP.home[0]; h.y = CAMP.home[1]; h.wp = 0; h.wait = 2; G.hp = Math.round(maxHp() * 0.5); addPenalty('Reviveu no acampamento com metade da vida.'); RU.foes.forEach(f => { f.x = f.home[0]; f.y = f.home[1]; f.st = 'idle'; }); } return; }
   if (WAR.phase !== 'none') return;
+  /* manual control (landscape mode): the stick walks the hero; standing still he still defends himself */
+  if (PAD.on && padStep(h, dt)) return;
   /* fight or flight */
   const live = RU.foes.filter(f => !f.dead);
   const near = live.filter(f => Math.hypot(f.x - h.x, f.y - h.y) < 3);
-  if (!h.flee && near.length >= 3) { h.flee = true; h.fight = null; h.atk = null; log('Três criaturas de uma vez: o herói correu para o acampamento.', 'threat'); G.onToast && G.onToast('O herói fugiu para o acampamento'); }
+  if (!PAD.on && !h.flee && near.length >= 3) { h.flee = true; h.fight = null; h.atk = null; log('Três criaturas de uma vez: o herói correu para o acampamento.', 'threat'); G.onToast && G.onToast('O herói fugiu para o acampamento'); }
   if (h.flee) { if (stepTo(h, CAMP.home, SPEED.run * 0.9, dt)) { h.flee = false; h.wp = 0; h.wait = 3; } return; }
   if (!h.fight) { const f = near.filter(f => Math.hypot(f.x - h.x, f.y - h.y) < 1.8)[0]; if (f) h.fight = f; }
   if (h.fight) {
@@ -68,6 +72,7 @@ function ruinsTick(dt) {
     h.atk = { kind: 'attack', s: 0, dur: 0.5, hitAt: 0.45 }; return;
   }
   /* the walk through the ruins */
+  if (PAD.on) { h.anim = 'idle'; return; }
   if (h.wait > 0) { h.wait -= dt; return; }
   const w = FROUTE[h.wp];
   if (stepTo(h, w, SPEED.walk * 1.25, dt)) { h.wait = w[2]; h.anim = w[2] ? (w[3] || 'idle') : 'walk'; h.wp = (h.wp + 1) % FROUTE.length; }

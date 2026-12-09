@@ -46,7 +46,10 @@ export async function GET(req: Request) {
     face("Silkscreen", "silkscreen-latin-400-normal.woff2", 400), face("Silkscreen", "silkscreen-latin-700-normal.woff2", 700),
     face("Pixelify Sans", "pixelify-sans-latin-400-normal.woff2", 400), face("Pixelify Sans", "pixelify-sans-latin-600-normal.woff2", 600), face("Pixelify Sans", "pixelify-sans-latin-700-normal.woff2", 700),
     face("Inter", "inter-latin-400-normal.woff2", 400), face("Inter", "inter-latin-500-normal.woff2", 500), face("Inter", "inter-latin-600-normal.woff2", 600),
-  ].join("")}</style>`;
+  ].join("")}${
+    /* numbers in a pixel face whose digits do not look like letters (owner, 2026-12-08, part 13): only 0-9 and "+" */
+    `@font-face{font-family:"LQ Digits";font-style:normal;font-display:swap;font-weight:100 900;src:url(/fontes/silkscreen-latin-400-normal.woff2) format("woff2");unicode-range:U+002B,U+0030-0039}`
+  }</style>`;
   const page = html.replace(/<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>\s*/g, "");
   const ps = await planSnapshot(db(), u.userId);
   await markVisit(u.userId, ps.lastSeenAt);

@@ -112,7 +112,7 @@ export default async function Page() {
       <dl className="stats" aria-label="Desempenho">
         <div><dt>Hoje</dt><dd>{done}<small>/{due}</small></dd></div>
         <div><dt>Semana</dt><dd>{weekPct === null ? "—" : `${weekPct}%`}<small>{week.planned ? ` ${week.done}/${week.planned}` : ""}</small></dd></div>
-        <div><dt>XP hoje</dt><dd>+{xpToday}</dd></div>
+        <div><dt>XP hoje</dt><dd className="xp">+{xpToday}</dd></div>
       </dl>
 
       {penalty && !paused && penalty.welcome && (
@@ -147,7 +147,7 @@ export default async function Page() {
         </div>
       )}
 
-      <section aria-labelledby="micro-h" className="stack" style={{ gap: 6 }}>
+      <section aria-labelledby="micro-h" className="stack zone-micro" style={{ gap: 6 }}>
         <div className="sec-head">
           <h2 className="period" id="micro-h">Micrometas de hoje</h2>
           <Link className="linkbtn" href="/acoes">Criar micrometa</Link>
@@ -194,6 +194,7 @@ export default async function Page() {
         weekStart={weekStart(t.date)}
         today={t.date}
         onToday
+        cta
       />
 
       {rewards.length > 0 && (

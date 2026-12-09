@@ -379,6 +379,31 @@ export const tasks = pgTable(
   ],
 );
 
+/** Objectives in 5 and 3 years (owner, 2026-12-08, part 13): what the person wants to have reached on the way to the
+    Life Vision, one area of the wheel each. The 1-year horizon is the goals table. Removing one archives it. */
+export const objectives = pgTable(
+  "objectives",
+  {
+    id: id(),
+    userId: userRef(),
+    /** 5 or 3 years */
+    horizon: smallint("horizon").notNull(),
+    microKey: text("micro_key").notNull(),
+    title: text("title").notNull(),
+    /** how the person will know it was reached (optional) */
+    how: text("how"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("objectives_user").on(t.userId, t.horizon),
+    check("objective_horizon", sql`${t.horizon} in (3, 5)`),
+    check("objective_title_len", sql`char_length(${t.title}) between 3 and 80`),
+    check("objective_how_len", sql`${t.how} is null or char_length(${t.how}) <= 80`),
+  ],
+);
+
 /** Versions of the Life Vision; the latest is current, earlier ones are chapters of the history. */
 export const lifeVisions = pgTable(
   "life_visions",

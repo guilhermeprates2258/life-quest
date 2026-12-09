@@ -50,6 +50,8 @@ export interface Micro {
   index: number;
   /** what the area means, in everyday words (beta test 2026-12-07: "a roda tem termos que não estão claros") */
   hint: string;
+  /** short name written around the wheel (owner, 2026-12-08, part 7); the full name shows when the slice is touched */
+  ring: string;
 }
 
 const HINT: Record<string, string> = {
@@ -88,6 +90,33 @@ const DISPLAY: Record<string, string> = {
   "capacitacao:comportamental": "Capacitação comportamental",
 };
 
+const RING: Record<string, string> = {
+  "espiritualidade:individual": "Espirit. ind.",
+  "espiritualidade:comunitaria": "Espirit. com.",
+  "esfera_intima:familiar": "Família",
+  "esfera_intima:conjugal_amorosa": "Vida amorosa",
+  "esfera_intima:amizades": "Amizades",
+  "esfera_coletiva:vida_social_conexao": "Vida social",
+  "esfera_coletiva:comunidade_pertencimento": "Comunidade",
+  "esfera_coletiva:sociedade_contribuicao": "Sociedade",
+  "plenitude:bem_estar_e_autoestima": "Autoestima",
+  "plenitude:proposito_sentido_e_coerencia": "Propósito",
+  "prazer:diversao": "Diversão",
+  "prazer:hobbies": "Hobbies",
+  "expansao:novos_interesses": "Interesses",
+  "expansao:novas_experiencias": "Experiências",
+  "financas:fluxo_mensal": "Fluxo mensal",
+  "financas:reservas_e_patrimonio": "Patrimônio",
+  "capacitacao:tecnica": "Cap. técnica",
+  "capacitacao:comportamental": "Cap. comport.",
+  "desempenho:energia_e_motivacao": "Energia",
+  "desempenho:entregas": "Entregas",
+  "saude_mental:repouso": "Repouso",
+  "saude_mental:pausa_e_reflexao": "Pausa",
+  "saude_fisica:exercicios": "Exercícios",
+  "saude_fisica:nutricao": "Nutrição",
+};
+
 export const MICROS: readonly Micro[] = DIMENSIONS.flatMap((d) => d.micros.map((m) => ({ m, d }))).map(({ m, d }, index) => ({
   key: `${d.key}:${slug(m)}`,
   label: m,
@@ -97,6 +126,7 @@ export const MICROS: readonly Micro[] = DIMENSIONS.flatMap((d) => d.micros.map((
   axis: d.axis,
   index,
   hint: HINT[`${d.key}:${slug(m)}`] ?? "",
+  ring: RING[`${d.key}:${slug(m)}`] ?? m,
 }));
 
 export const MICRO_COUNT = MICROS.length;

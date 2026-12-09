@@ -1,6 +1,6 @@
 /* Builds the game prototype into game-dist/ (same concatenation as prototype/build.py, without needing Python). */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-const order = ["core.js", "rig.js", "assets.js", "items.js", "hero2d.js", "icons.js", "world.js", "game.js", "life.js", "ruins.js", "kingdom.js", "app.js", "onboard.js", "ui.js", "meta.js"];
+const order = ["core.js", "rig.js", "assets.js", "items.js", "hero2d.js", "icons.js", "world.js", "game.js", "life.js", "ruins.js", "kingdom.js", "pad.js", "app.js", "onboard.js", "ui.js", "chest.js", "meta.js"];
 /* LF only: a Windows checkout (core.autocrlf) gives CRLF, and browsers turn CRLF into LF inside <script> before checking
    the CSP hash, so a CRLF build would be refused while the server hashed the CRLF text. */
 const lf = (s) => s.replace(/\r\n?/g, "\n");
