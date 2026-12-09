@@ -467,3 +467,15 @@ function blitPlain(rb, out32, x0, y0, w, h, outW) {
     out32.set(rb.col.subarray(s, s + w), y * outW);
   }
 }
+
+/* distance to the nearest of many segments, answered from a 2-unit grid: only segments within `margin` of a cell are
+   tested there, so far from every path the answer is 9 at once (exact for any threshold below the margin) */
+function segIndex(segs, margin) {
+  const G = new Map(), C = 2;
+  for (const P of segs) {
+    const x0 = Math.floor((Math.min(P[0][0], P[1][0]) - margin) / C), x1 = Math.floor((Math.max(P[0][0], P[1][0]) + margin) / C);
+    const y0 = Math.floor((Math.min(P[0][1], P[1][1]) - margin) / C), y1 = Math.floor((Math.max(P[0][1], P[1][1]) + margin) / C);
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const k = (i + 5000) * 10000 + j + 5000; (G.get(k) || G.set(k, []).get(k)).push(P); }
+  }
+  return (x, y) => { const L = G.get((Math.floor(x / C) + 5000) * 10000 + Math.floor(y / C) + 5000); if (!L) return 9; let d = 9; for (const P of L) d = Math.min(d, distSeg2(x, y, P[0][0], P[0][1], P[1][0], P[1][1])); return d; };
+}

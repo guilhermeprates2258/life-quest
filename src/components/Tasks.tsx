@@ -72,7 +72,7 @@ export function TaskList({ items, markable }: { items: TaskItem[]; markable: boo
   );
 }
 
-/** The form: suggestions, title, area of the wheel, and either the day of the week or "Já fiz" (on Hoje). */
+/** The form: title, area of the wheel, either the day of the week or "Já fiz" (on Hoje), then the suggestions. */
 export function TaskForm({ weekStart, today, days, onToday = false }: { weekStart: string; today: string; /** the 7 dates of the week, when the day can be chosen */ days?: string[]; onToday?: boolean }) {
   const [f, setF] = useState({ title: "", microKey: "", day: onToday ? today : "", done: false });
   const [err, setErr] = useState<string | null>(null);
@@ -95,11 +95,6 @@ export function TaskForm({ weekStart, today, days, onToday = false }: { weekStar
     });
   return (
     <div className="panel stack task-add">
-      <div className="suggest" role="group" aria-label="Sugestões">
-        {TASK_SUGGEST.map(([title, key]) => (
-          <button key={title} type="button" onClick={() => { setF({ ...f, title, microKey: key || f.microKey }); setErr(key ? null : "Escolha a área da roda desta tarefa."); }}>{title}</button>
-        ))}
-      </div>
       <label className="field">
         <span className="small">O que fazer</span>
         <input type="text" maxLength={60} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Levar o carro ao mecânico" enterKeyHint="next" />
@@ -134,14 +129,43 @@ export function TaskForm({ weekStart, today, days, onToday = false }: { weekStar
       {err && <p className="err" role="alert">{err}</p>}
       {ok && <p className="small" role="status">{ok}</p>}
       <button type="button" className="btn" disabled={pending || f.title.trim().length < 2 || !f.microKey} onClick={submit}>{pending ? "Salvando…" : "Adicionar tarefa"}</button>
+      {/* the field comes first and the suggestions after it (owner, 2026-12-08, part 13) */}
+      <span className="small">Sugestões: toque para preencher</span>
+      <div className="suggest" role="group" aria-label="Sugestões">
+        {TASK_SUGGEST.map(([title, key]) => (
+          <button key={title} type="button" onClick={() => { setF({ ...f, title, microKey: key || f.microKey }); setErr(key ? null : "Escolha a área da roda desta tarefa."); }}>{title}</button>
+        ))}
+      </div>
       <p className="small">{TASK_RULE}</p>
     </div>
   );
 }
 
-/** A section with the list and a toggle that opens the form (closed by default: less to read at once). */
-export function TaskSection(props: { title: string; hint: string; items: TaskItem[]; markable: boolean; weekStart: string; today: string; days?: string[]; onToday?: boolean; empty?: string }) {
+/** A section with the list and a toggle that opens the form (closed by default: less to read at once). With `cta` (on
+    Hoje) the closed section is one highlighted button, set apart from the micrometas above it (owner, 2026-12-08, part 13). */
+export function TaskSection(props: { title: string; hint: string; items: TaskItem[]; markable: boolean; weekStart: string; today: string; days?: string[]; onToday?: boolean; empty?: string; cta?: boolean }) {
   const [open, setOpen] = useState(false);
+  if (props.cta) {
+    return (
+      <section className="stack zone-task" data-open={open || undefined} style={{ gap: 8 }} aria-label={props.title}>
+        {open ? (
+          <>
+            <div className="sec-head">
+              <h2 className="period">{props.title}</h2>
+              <button type="button" className="linkbtn" aria-expanded onClick={() => setOpen(false)}>Fechar</button>
+            </div>
+            <p className="small">{props.hint}</p>
+            <TaskForm weekStart={props.weekStart} today={props.today} days={props.days} onToday={props.onToday} />
+          </>
+        ) : (
+          <button type="button" className="btn task-cta" aria-expanded={false} onClick={() => setOpen(true)}>
+            <span aria-hidden="true">+</span> {props.title}{props.items.length ? <> <small>{props.items.length}</small></> : null}
+          </button>
+        )}
+        <TaskList items={props.items} markable={props.markable} />
+      </section>
+    );
+  }
   return (
     <section className="stack" style={{ gap: 6 }} aria-label={props.title}>
       <div className="sec-head">

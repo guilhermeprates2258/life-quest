@@ -149,7 +149,7 @@ describe("weekly plan", () => {
     expect(validateActivity({ ...run, minimumVersion: "" }, ctx)).toMatchObject({ ok: false, field: "minimumVersion" });
     expect(validateActivity({ ...run, microKey: "financas:fluxo_mensal" }, ctx)).toMatchObject({ ok: false, field: "microKey" });
   });
-  it("a guard area without an activity blocks the plan; so does anything that does not fit", () => {
+  it("a guard area without an activity blocks the plan; going past the daily ceiling is allowed with a warning", () => {
     const a = validateActivity(run, ctx);
     if (!a.ok) throw new Error();
     const only = checkWeek([{ ...a.activity, id: "x" }], routine, ctx.guard);
@@ -158,11 +158,17 @@ describe("weekly plan", () => {
     const fam = validateActivity({ ...run, microKey: "esfera_intima:familiar", title: "Jantar sem celular", period: "noite", days: 127 }, ctx);
     if (!fam.ok) throw new Error();
     expect(checkWeek([{ ...a.activity, id: "x" }, { ...fam.activity, id: "y" }], routine, ctx.guard).ok).toBe(true);
-    const huge = Array.from({ length: 6 }, (_, i) => ({ ...a.activity, id: "h" + i, durationMin: 30, days: 127 }));
+    const huge = Array.from({ length: 6 }, (_, i) => ({ ...a.activity, id: "h" + i, durationMin: 30, period: "qualquer" as const, days: 127 }));
     const tight = checkWeek([...huge, { ...fam.activity, id: "y" }], routine, ctx.guard);
-    expect(tight.ok).toBe(false);
-    expect(tight.leftOut.length).toBeGreaterThan(0);
-    expect(tight.leftOut).not.toContain("y"); // the guard activity is placed first
+    expect(tight.ok).toBe(true);
+    expect(tight.leftOut).toEqual([]);
+    expect(tight.overDays.length).toBe(7);
+    expect(tight.overDays[0]?.overMin).toBe(210 - (tight.days[0]?.plan.capacity.ceilingMin ?? 0));
+    /* what has no free window at all still goes back to the person */
+    const noRoom = checkWeek([{ ...a.activity, id: "z", durationMin: 90, period: "manha", days: 1 }, ...Array.from({ length: 8 }, (_, i) => ({ ...a.activity, id: "m" + i, durationMin: 90, period: "manha" as const, days: 1 })), { ...fam.activity, id: "y" }], routine, ctx.guard);
+    expect(noRoom.ok).toBe(false);
+    expect(noRoom.leftOut.length).toBeGreaterThan(0);
+    expect(noRoom.leftOut).not.toContain("y"); // the guard activity is placed first
   });
 });
 

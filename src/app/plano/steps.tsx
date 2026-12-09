@@ -561,77 +561,98 @@ export function WeekStep({ focus, guard, goals, activities, week, ceilingMin, we
   const router = useRouter();
   const set = (p: Partial<typeof a>) => setA((x) => ({ ...x, ...p }));
   const goal = goals.find((g) => g.microKey === a.microKey);
+  /* when each activity happens: the times the scheduler found, day by day */
+  const when = new Map<string, { day: number; start: number }[]>();
+  for (const d of week.days) for (const p of d.placed) when.set(p.id, [...(when.get(p.id) ?? []), { day: d.day, start: p.start }]);
+  const draftWeekMin = a.durationMin * WEEKDAYS.filter((_, i) => a.days & (1 << i)).length;
+  const over = week.days.filter((d) => d.used > d.ceiling);
   return (
     <>
       <h1>Sua semana, <em>no tempo que você tem</em></h1>
-      <p className="small">Até {ceilingMin} min por dia ({weeklyHours.toFixed(1)} h por semana). O que não couber volta para você decidir; nada é espremido.</p>
-
-      <div className="panel stack">
-        <span className="label">Linha de guarda</span>
-        {week.guards.map((g) => <div key={g.micro} className="check" data-ok={g.protected}><span>{microLabel(g.micro)}</span><b>{g.protected ? "✓ protegida" : "✕ sem atividade"}</b></div>)}
+      {/* the daily budget, said up front (owner, 2026-12-08, part 8: "nenhum lugar avisa") */}
+      <div className="budget">
+        <b>Tempo para as atividades: até {ceilingMin} min por dia</b>
+        <span className="small">É o tempo recomendado: metade do seu tempo livre, ajustada pelo estresse que você informou ({weeklyHours.toFixed(1)} h por semana). Some as atividades de cada dia até esse valor. Se passar, o app avisa, mas deixa você confirmar.</span>
       </div>
 
-      {activities.length > 0 && (
-        <div className="stack">
+      <div className="wk-plan">
+        <div className="wk-left stack">
+          <div className="panel stack">
+            <span className="label">Linha de guarda</span>
+            <span className="small">Cada área de guarda precisa de pelo menos uma atividade.</span>
+            {week.guards.map((g) => <div key={g.micro} className="check" data-ok={g.protected}><span>{microLabel(g.micro)}</span><b>{g.protected ? "✓ protegida" : "✕ sem atividade"}</b></div>)}
+          </div>
+
+          <div className="panel stack">
+            <span className="label">Nova atividade</span>
+            <label className="field">
+              <span className="small">Área</span>
+              <select value={a.microKey} onChange={(e) => set({ microKey: e.target.value })}>
+                {areas.map((k) => <option key={k} value={k}>{guard.includes(k) ? "Guarda" : "Foco"}: {microLabel(k)}</option>)}
+              </select>
+            </label>
+            {goal && <p className="small">Serve à meta: <b>{goal.title}</b>{goal.ifThen ? ` · ${goal.ifThen}` : ""}</p>}
+            <label className="field"><span className="small">O que fazer</span><input type="text" maxLength={80} value={a.title} onChange={(e) => set({ title: e.target.value })} placeholder="Ex.: Correr no parque" /></label>
+            <div className="grid2">
+              <label className="field"><span className="small">Duração</span>
+                <select value={a.durationMin} onChange={(e) => set({ durationMin: Number(e.target.value) })}>{[15, 20, 30, 45, 60, 90].map((n) => <option key={n} value={n}>{n} min</option>)}</select>
+              </label>
+              <label className="field"><span className="small">Período</span>
+                <select value={a.period} onChange={(e) => set({ period: e.target.value })}>{Object.entries(PERIOD_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              </label>
+            </div>
+            <span className="small">Dificuldade</span>
+            <div className="pair">{(["leve", "moderada", "exigente"] as const).map((d) => <button key={d} type="button" className="chip" aria-pressed={a.difficulty === d} onClick={() => set({ difficulty: d })}>{d}</button>)}</div>
+            <span className="small">Dias</span>
+            <div className="seven" role="group" aria-label="Dias da semana">
+              {WEEKDAYS.map((d, i) => <button key={d} type="button" aria-pressed={Boolean(a.days & (1 << i))} onClick={() => set({ days: a.days ^ (1 << i) })}>{d}</button>)}
+            </div>
+            <span className="small">Esta atividade soma <b>{a.durationMin} min</b> em cada dia marcado ({draftWeekMin} min na semana).</span>
+            <label className="field"><span className="small">Âncora: depois de…</span><input type="text" maxLength={80} value={a.anchor} onChange={(e) => set({ anchor: e.target.value })} placeholder="Ex.: escovar os dentes de manhã" /></label>
+            <label className="field"><span className="small">Versão de 2 minutos, para os dias difíceis</span><input type="text" maxLength={80} value={a.minimumVersion} onChange={(e) => set({ minimumVersion: e.target.value })} placeholder="Ex.: calçar o tênis e sair na porta" /></label>
+            <Err err={err} />
+            <button className="btn ghost" disabled={pending || !a.title.trim()} onClick={() => run(() => P.addActivity(a), () => { setA((x) => ({ ...x, title: "", anchor: "", minimumVersion: "" })); router.refresh(); })}>Adicionar atividade</button>
+          </div>
+
+          <div className="panel stack">
+            <span className="label">Minutos por dia</span>
+            {week.days.map((d) => {
+              const st = d.used > d.ceiling ? "over" : d.used > 0 ? "ok" : "free";
+              return (
+                <div key={d.day} className="daybar" data-st={st}>
+                  <div className="daybar-h"><span>{WEEKDAYS[d.day]} · {d.placed.map((p) => fromMin(p.start)).join(", ") || "livre"}</span><b>{d.used}/{d.ceiling} min</b></div>
+                  <div className="daybar-track" aria-hidden="true"><i style={{ width: `${Math.min(100, (d.used / Math.max(1, d.ceiling)) * 100)}%` }} /></div>
+                  {st === "over" && <span className="small">{d.used - d.ceiling} min acima do recomendado</span>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <aside className="wk-right stack" aria-labelledby="wk-acts">
+          <span className="label" id="wk-acts">Suas atividades ({activities.length})</span>
+          {activities.length === 0 && <p className="small">As atividades aparecem aqui à medida que você adiciona, com os dias e os horários.</p>}
           {activities.map((x) => {
             const out = week.leftOut.includes(x.id);
+            const times = [...(when.get(x.id) ?? [])].sort((p, q) => p.day - q.day);
             return (
               <div key={x.id} className="task" data-st={out ? "skipped" : "ok"}>
                 <span className="tag" style={{ ["--c" as string]: AXES[microByKey(x.microKey)!.axis].color }}>{x.protectsGuard ? "guarda" : "foco"} · {microLabel(x.microKey)}</span>
                 <h3>{x.title}</h3>
-                <span className="small">{x.durationMin} min · {PERIOD_LABEL[x.period]} · {WEEKDAYS.filter((_, i) => x.days & (1 << i)).join(", ")}</span>
+                <span className="small">{x.durationMin} min · {PERIOD_LABEL[x.period]}</span>
+                <span className="times">{times.map((t) => <span key={t.day}>{WEEKDAYS[t.day]} {fromMin(t.start)}</span>)}</span>
                 <span className="small">{anchorPhrase(x.anchor)} · versão de 2 min: {inSentence(x.minimumVersion)}</span>
-                {out && <p className="err">Não cabe em pelo menos um dos dias. Diminua a duração, mude o período ou tire um dia.</p>}
+                {out && <p className="err">Sem horário livre em pelo menos um dos dias. Mude o período, diminua a duração ou tire um dia.</p>}
                 <button className="linkbtn" disabled={pending} onClick={() => run(() => P.removeActivity(x.id))}>Remover</button>
               </div>
             );
           })}
-        </div>
-      )}
-
-      <div className="panel stack">
-        <span className="label">Nova atividade</span>
-        <label className="field">
-          <span className="small">Área</span>
-          <select value={a.microKey} onChange={(e) => set({ microKey: e.target.value })}>
-            {areas.map((k) => <option key={k} value={k}>{guard.includes(k) ? "Guarda" : "Foco"}: {microLabel(k)}</option>)}
-          </select>
-        </label>
-        {goal && <p className="small">Serve à meta: <b>{goal.title}</b>{goal.ifThen ? ` · ${goal.ifThen}` : ""}</p>}
-        <label className="field"><span className="small">O que fazer</span><input type="text" maxLength={80} value={a.title} onChange={(e) => set({ title: e.target.value })} placeholder="Ex.: Correr no parque" /></label>
-        <div className="grid2">
-          <label className="field"><span className="small">Duração</span>
-            <select value={a.durationMin} onChange={(e) => set({ durationMin: Number(e.target.value) })}>{[15, 20, 30, 45, 60, 90].map((n) => <option key={n} value={n}>{n} min</option>)}</select>
-          </label>
-          <label className="field"><span className="small">Período</span>
-            <select value={a.period} onChange={(e) => set({ period: e.target.value })}>{Object.entries(PERIOD_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          </label>
-        </div>
-        <span className="small">Dificuldade</span>
-        <div className="pair">{(["leve", "moderada", "exigente"] as const).map((d) => <button key={d} type="button" className="chip" aria-pressed={a.difficulty === d} onClick={() => set({ difficulty: d })}>{d}</button>)}</div>
-        <span className="small">Dias</span>
-        <div className="seven" role="group" aria-label="Dias da semana">
-          {WEEKDAYS.map((d, i) => <button key={d} type="button" aria-pressed={Boolean(a.days & (1 << i))} onClick={() => set({ days: a.days ^ (1 << i) })}>{d}</button>)}
-        </div>
-        <label className="field"><span className="small">Âncora: depois de…</span><input type="text" maxLength={80} value={a.anchor} onChange={(e) => set({ anchor: e.target.value })} placeholder="Ex.: escovar os dentes de manhã" /></label>
-        <label className="field"><span className="small">Versão de 2 minutos, para os dias difíceis</span><input type="text" maxLength={80} value={a.minimumVersion} onChange={(e) => set({ minimumVersion: e.target.value })} placeholder="Ex.: calçar o tênis e sair na porta" /></label>
-        <Err err={err} />
-        <button className="btn ghost" disabled={pending || !a.title.trim()} onClick={() => run(() => P.addActivity(a), () => { setA((x) => ({ ...x, title: "", anchor: "", minimumVersion: "" })); router.refresh(); })}>Adicionar atividade</button>
+        </aside>
       </div>
 
-      {activities.length > 0 && (
-        <div className="panel stack">
-          <span className="label">Minutos por dia</span>
-          {week.days.map((d) => (
-            <div key={d.day} className="check" data-ok={d.used <= d.ceiling}>
-              <span>{WEEKDAYS[d.day]} · {d.placed.map((p) => fromMin(p.start)).join(", ") || "livre"}</span>
-              <b>{d.used}/{d.ceiling}</b>
-            </div>
-          ))}
-        </div>
-      )}
+      {over.length > 0 && week.ok && <p className="small center">Alguns dias passam do tempo recomendado ({over.map((d) => WEEKDAYS[d.day]).join(", ")}). Dá para confirmar assim; se a semana pesar, volte e alivie.</p>}
       <button className="btn" disabled={pending || !week.ok} onClick={() => run(P.confirmWeek, () => router.push("/hoje"))}>{editing ? "Confirmar a semana de novo" : "Confirmar minha semana"}</button>
-      {!week.ok && <p className="small center">Para confirmar: cada guarda com uma atividade e tudo cabendo no tempo.</p>}
+      {!week.ok && <p className="small center">Para confirmar: cada guarda com uma atividade e cada atividade com um horário livre.</p>}
       {editing && <Link className="btn ghost" href="/hoje">Voltar sem mudar</Link>}
     </>
   );

@@ -21,7 +21,7 @@ function gableRoof(x0, y0, x1, y1, z, H, m, over = 0.18, alongX) {
 }
 const ROCK_MATS = new Set(), CLIFF_MATS = new Set(), GRASSTOP_MATS = new Set();
 const HOUSE_ROWS = [-9.8, -5.4, -1.0, 3.4, 7.8, 12.2, 16.2, 24.2, 28.2];
-const MAPS = { city: { x0: -34, x1: 36, y0: -19, y1: 36, zt: 10 }, forest: { x0: -34, x1: 38, y0: -18, y1: 42, zt: 7 }, smithy: { x0: -10, x1: 17, y0: -10, y1: 16, zt: 4 } };
+const MAPS = { city: { x0: -34, x1: 36, y0: -19, y1: 36, zt: 10 }, forest: { x0: -62, x1: 60, y0: -40, y1: 47, zt: 9 }, smithy: { x0: -10, x1: 17, y0: -10, y1: 16, zt: 4 } };
 const MAP = Object.assign({}, MAPS.city);
 let SCENE = 'city';
 const YARD = { x0: 24.5, x1: 34.5, y0: 3.0, y1: 12.0 };
@@ -90,7 +90,7 @@ function shadowPack(c, k = 0.42) {
   return packRGB(Math.round(r + (SHADOW_TINT[0] - r) * k), Math.round(g + (SHADOW_TINT[1] - g) * k), Math.round(b + (SHADOW_TINT[2] - b) * k));
 }
 function h2(x, y, s = 0) { let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h = h ^ (h >>> 16); return (h >>> 0) / 4294967296; }
-function distSeg2(px, py, ax, ay, bx, by) { const vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay; const L = vx * vx + vy * vy; const t = clamp(L ? (wx * vx + wy * vy) / L : 0, 0, 1); return Math.hypot(px - ax - vx * t, py - ay - vy * t); }
+function distSeg2(px, py, ax, ay, bx, by) { const vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay; const L = vx * vx + vy * vy; const t = clamp(L ? (wx * vx + wy * vy) / L : 0, 0, 1); const dx = px - ax - vx * t, dy = py - ay - vy * t; return Math.sqrt(dx * dx + dy * dy); }
 /* dirt paths inside the yard */
 const PATHS = [[[31.5, 7.3], [29.6, 8.0], [28.2, 8.6]], [[29.6, 8.0], [27.0, 7.8], [24.4, 7.85]], [[27.0, 7.8], [27.6, 5.4]], [[27.0, 7.8], [26.2, 4.5]], [[29.6, 8.0], [31.8, 9.8]], [[24.4, 7.85], [22.0, 8.0]]];
 function onPath(x, y) {
@@ -810,7 +810,8 @@ const FS = (x, y) => [19 + (x - 13) * 1.7, 17 + (y - 11) * 1.7];
 const FOREST = { portal: FS(18.2, 16.2), plaza: FS(13, 11), temple: FS(8.2, 6.2), gazebo: FS(8.6, 15.2), obelisk: FS(17.6, 6.6) };
 const FPATHS = [[[18.9, 16.9], [15.6, 13.6]], [[10.9, 8.9], [9.6, 7.6]], [[10.3, 12.1], [9.6, 14.2]], [[15.3, 9.2], [17.2, 7.2]]].map(P => P.map(p => FS(p[0], p[1])));
 const FPATHS_W = [[[28.9, 26.8], [24.6, 22.2]], [[28.9, 26.8], [31.4, 27.2]]];
-function forestPathD(x, y) { let d = 9; for (const P of FPATHS.concat(FPATHS_W)) d = Math.min(d, distSeg2(x, y, P[0][0], P[0][1], P[1][0], P[1][1])); return d; }
+let FPATH_IX = null;
+function forestPathD(x, y) { return (FPATH_IX ||= segIndex(FPATHS.concat(FPATHS_W), 1.9))(x, y); }
 const FGP = { floor: ['#587a48', '#4a6a3f', '#3d5936'].map(packHex), deep: ['#456540', '#3b5838', '#314b31'].map(packHex), moss: ['#7d8f5c', '#6d7f52', '#5c6c47'].map(packHex), flag: ['#b3ab93', '#a39b85', '#8d8673'].map(packHex), flagJ: packHex('#77725f') };
 function forestGround(x, y) {
   { const k = kingdomGround(x, y); if (k) return k; }
@@ -846,7 +847,7 @@ function buildForestEnv() {
   const keep = [[px, py, 7], [F.temple[0] + 0.6, F.temple[1] + 0.6, 5], [F.gazebo[0], F.gazebo[1], 3.4], [F.obelisk[0], F.obelisk[1], 2.4], [30.6, 28.0, 5.8], [34.2, 30.6, 3.6], [...FS(10.5, 8.5), 3.6]];
   let placed = 0;
   const Mp = MAPS.forest;
-  for (let k = 0; k < 9000 && placed < 900; k++) {
+  for (let k = 0; k < 16000 && placed < 1500; k++) {
     const x = Mp.x0 + 0.6 + h2(k, 31, 2) * (Mp.x1 - Mp.x0 - 1.2), y = Mp.y0 + 0.6 + h2(k, 32, 2) * (Mp.y1 - Mp.y0 - 1.2);
     if (forestPathD(x, y) < 1.7 || keep.some(([a, b, r]) => Math.hypot(x - a, y - b) < r) || kingdomNoTree(x, y)) continue;
     const edge = Math.min(x - Mp.x0, y - Mp.y0, Mp.x1 - x, Mp.y1 - y), dens = edge < 4 ? 0.95 : edge < 8 ? 0.6 : 0.36;
@@ -855,8 +856,9 @@ function buildForestEnv() {
     SP(r < 0.4 ? 'ftree' + (k % 6) : r < 0.5 ? 'gtree' + (k % 3 + 1) : r < 0.57 ? 'foak' + (k % 3 + 1) : r < 0.64 ? 'ltree' + (k % 3) : r < 0.7 ? 'pine' + (k % 2) : r < 0.75 ? ['fpine', 'ppine', 'poak'][k % 3] : r < 0.84 ? 'fbush' + (k % 4) : r < 0.9 ? ['gbush', 'gbush2', 'fbush1', 'fbush2'][k % 4] : r < 0.95 ? 'fern' + (k % 2) : ['stump', 'frock1', 'frock2', 'grockM'][k % 4], x, y);
     placed++;
   }
-  for (let k = 0; k < 360; k++) { const x = Mp.x0 + 1 + h2(k, 41, 6) * (Mp.x1 - Mp.x0 - 2), y = Mp.y0 + 1 + h2(k, 42, 6) * (Mp.y1 - Mp.y0 - 2); if (Math.hypot(x - px, y - py) > 6 && forestPathD(x, y) > 0.7 && !kingdomNoTree(x, y)) SP('grass' + (k % 6), x, y); }
+  for (let k = 0; k < 600; k++) { const x = Mp.x0 + 1 + h2(k, 41, 6) * (Mp.x1 - Mp.x0 - 2), y = Mp.y0 + 1 + h2(k, 42, 6) * (Mp.y1 - Mp.y0 - 2); if (Math.hypot(x - px, y - py) > 6 && forestPathD(x, y) > 0.7 && !kingdomNoTree(x, y)) SP('grass' + (k % 6), x, y); }
   sprites.sort((a, b) => (a.x + a.y) - (b.x + b.y));
+  PAD_SPR = sprites; PAD_GRID = null;
   /* the survivors' base camp: two tents, a fire ring, log seats, crates, a banner and a short palisade */
   const prims = [];
   const P = (p, mode = 'mat') => { const obj = ENV_OBJ++; OBJ_LINE.set(obj, mode); p.obj = obj; p.part = newPart(); p.layer = false; if (p.br === undefined) bound(p); prims.push(p); return p; };

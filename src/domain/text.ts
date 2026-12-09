@@ -22,7 +22,23 @@ const SLIPS: Record<string, string> = {
   manha: "manhã", amanha: "amanhã", cafe: "café", almoco: "almoço", sabado: "sábado",
   mes: "mês", tres: "três", portugues: "português", frances: "francês", alemao: "alemão", japones: "japonês",
   pq: "porque", vc: "você", tb: "também", tbm: "também", mto: "muito", mta: "muita", q: "que", qdo: "quando", hj: "hoje",
-};
+  /* owner, 2026-12-08, part 10: "o texto inserido deve evitar ficar errado, mesmo o usuario preenchendo de forma errada" */
+  video: "vídeo", videos: "vídeos", conteudo: "conteúdo", saudavel: "saudável", saudaveis: "saudáveis", fisico: "físico",
+  fisica: "física", fisicos: "físicos", terca: "terça", lingua: "língua", linguas: "línguas", orcamento: "orçamento",
+  salario: "salário", poupanca: "poupança", crianca: "criança", criancas: "crianças", nutricao: "nutrição",
+  refeicao: "refeição", refeicoes: "refeições", acao: "ação", acoes: "ações", organizacao: "organização",
+  comunicacao: "comunicação", lideranca: "liderança", programacao: "programação", informacao: "informação",
+  solucao: "solução", decisao: "decisão", visao: "visão", missao: "missão", pao: "pão", mae: "mãe", maes: "mães",
+  irmao: "irmão", irmaos: "irmãos", irma: "irmã", irmas: "irmãs", cao: "cão", coracao: "coração", ferias: "férias",
+  voluntario: "voluntário", diario: "diário", minimo: "mínimo", maximo: "máximo", periodo: "período",
+  remedio: "remédio", remedios: "remédios", mecanico: "mecânico", onibus: "ônibus", sao: "são",   oracoes: "orações", meditacoes: "meditações", reunioes: "reuniões",   academico: "acadêmico", financas: "finanças",   caminhao: "caminhão", aviao: "avião", portao: "portão", cancao: "canção", emocao: "emoção",
+  emocoes: "emoções", gratidao: "gratidão", paciencia: "paciência", ciencia: "ciência",
+    consciencia: "consciência", independencia: "independência", inteligencia: "inteligência",   obrigacao: "obrigação", obrigacoes: "obrigações",   basico: "básico",
+  basica: "básica", otimo: "ótimo", otima: "ótima", pessimo: "péssimo", pessima: "péssima", rapida: "rápida",
+  agil: "ágil", util: "útil", uteis: "úteis", dificeis: "difíceis", faceis: "fáceis",
+  possiveis: "possíveis", impossivel: "impossível", disponivel: "disponível", responsavel: "responsável",
+  responsaveis: "responsáveis", incrivel: "incrível", horario: "horário", horarios: "horários", calendario: "calendário",
+  musculacao: "musculação", natacao: "natação", };
 
 const LOWER_WORDS = new Set(Object.keys(SLIPS));
 
@@ -55,6 +71,14 @@ export function tidy(input: string, kind: TextKind = "frase"): string {
   if (kind === "titulo") return s.replace(/[.;,:]+$/, "").trim();
   if (!/[.!?…"”)]$/.test(s)) s += ".";
   return s;
+}
+
+/** Tidies a field as the person leaves it, keeping the ending they chose: a final period, question or exclamation mark
+    stays, and none is added (the server decides when a sentence needs one). */
+export function tidyTyped(input: string): string {
+  const v = (input ?? "").trim();
+  if (!v) return "";
+  return /[.!?…]$/.test(v) ? tidy(v, "frase") : tidy(v, "titulo");
 }
 
 /** Tidies each item of a list of short phrases (values, identities) and drops the empty ones. */

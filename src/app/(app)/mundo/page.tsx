@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/db/client";
 import { safetyPaused } from "@/db/repo";
+import { WorldFrame } from "@/components/WorldFrame";
 import { loopUser } from "../guard";
 
 export const metadata = { title: "Mundo · Life Quest" };
@@ -19,5 +20,5 @@ export default async function Page() {
       </main>
     );
   }
-  return <iframe className="world" src="/jogo?app=1" title="O mundo do seu herói" />;
+  return <WorldFrame />;
 }

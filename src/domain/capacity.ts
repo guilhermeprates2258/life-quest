@@ -133,8 +133,10 @@ export interface DayPlan {
 }
 
 /** Places activities in free windows, first fit by period, in 15-minute steps, never overlapping and never past the
-    daily ceiling. Guard-line activities go first. */
-export function planDay(requests: readonly ActivityRequest[], r: Routine): DayPlan {
+    daily ceiling. Guard-line activities go first. With `allowOver` the ceiling is a recommendation, not a wall: the
+    person may plan more than it (owner, 2026-12-08, part 8) and the screen warns; only an activity with no free window
+    is left out. */
+export function planDay(requests: readonly ActivityRequest[], r: Routine, opts: { allowOver?: boolean } = {}): DayPlan {
   const cap = capacity(r);
   const windows = freeWindows(busyBlocks(r));
   const placed: Placed[] = [];
@@ -143,7 +145,7 @@ export function planDay(requests: readonly ActivityRequest[], r: Routine): DayPl
   const ordered = [...requests].sort((a, b) => Number(Boolean(b.protectsGuard)) - Number(Boolean(a.protectsGuard)));
   for (const a of ordered) {
     if (!(a.durationMin > 0)) continue;
-    if (used + a.durationMin > cap.ceilingMin) {
+    if (!opts.allowOver && used + a.durationMin > cap.ceilingMin) {
       leftOut.push({ activity: a, reason: "teto_diario", detail: `${used} de ${cap.ceilingMin} min do dia já planejados` });
       continue;
     }

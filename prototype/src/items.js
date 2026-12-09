@@ -77,10 +77,7 @@ const SEEN = new Set(Object.keys(BAG));      /* items the player has already loo
 /* the bag holds a limited number of different things; the rest goes to the base chest */
 const BAG_MAX = 24, STASH = {};
 const bagUsed = () => Object.keys(BAG).length;
-function giveItem(id, n = 1) {
-  if (!BAG[id] && bagUsed() >= BAG_MAX) { STASH[id] = (STASH[id] || 0) + n; return 'stash'; }
-  BAG[id] = (BAG[id] || 0) + n; return 'bag';
-}
+/* giveItem is in chest.js */
 /* shops: what each trader sells, in coins */
 const SHOPS = {
   market: { name: 'Banca da Lia', who: 'Lia, a mercadora', stock: [['potion_s', 15], ['potion_l', 45], ['honey', 8], ['herb', 6], ['bandage', 10], ['key_rust', 30], ['scarfw', 60], ['cargo', 55]] },

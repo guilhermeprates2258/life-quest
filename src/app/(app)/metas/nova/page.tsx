@@ -5,7 +5,7 @@ import { newGoalRoom } from "@/domain/plan";
 import { AXES, AXIS_KEYS, microByKey, microsOfAxis } from "@/domain/taxonomy";
 import { MAX_FOCUS } from "@/domain/wheel";
 
-export const metadata = { title: "Nova meta · Life Quest" };
+export const metadata = { title: "Novo objetivo do ano · Life Quest" };
 export const dynamic = "force-dynamic";
 
 /* A new 1-year goal after the plan (owner, 2026-12-07). First the area — every area of the wheel, explained in
@@ -22,7 +22,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
     if (!("error" in room) && m) {
       return (
         <main className="shell app">
-          <div className="pagehead"><span className="kicker">Nova meta</span><Link href="/metas/nova" className="linkbtn">Trocar área</Link></div>
+          <div className="pagehead"><span className="kicker">Novo objetivo do ano · {active + 1} de {MAX_FOCUS}</span><Link href="/metas/nova" className="linkbtn">Trocar área</Link></div>
           <GoalStep
             microKey={area}
             position={room.focus.indexOf(area) + 1}
@@ -46,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
       <div className="pagehead">
         <div className="stack" style={{ gap: 2 }}>
           <Link href="/metas" className="linkbtn">← Metas</Link>
-          <h1>Nova meta</h1>
+          <h1>Novo objetivo do ano</h1>
         </div>
       </div>
       <p className="lead">Escolha a área da vida em que você quer chegar a algum lugar em 1 ano. A meta vira passos de cada mês, de cada semana e de cada dia.</p>

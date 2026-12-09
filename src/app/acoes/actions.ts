@@ -8,10 +8,12 @@ import * as repo from "@/db/repo";
 import * as plan from "@/db/plan-repo";
 import * as daily from "@/db/daily-repo";
 import * as tasks from "@/db/task-repo";
+import * as objectives from "@/db/objective-repo";
 import { localDay } from "@/domain/plan";
 import { reviewTarget } from "@/domain/review";
 import { planWeekFor, validateHabit, validateWeekPlan } from "@/domain/daily";
 import { validateTask } from "@/domain/tasks";
+import { validateObjective } from "@/domain/objectives";
 
 type Result = { error?: string; field?: string } | undefined;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -118,5 +120,31 @@ export async function removeTask(id: unknown): Promise<Result> {
   if (typeof id !== "string" || !UUID.test(id)) return { error: "Tarefa inválida." };
   if (!(await tasks.archiveTask(db(), u.userId, id))) return { error: "Tarefa não encontrada." };
   refresh();
+  return undefined;
+}
+
+/* ---------------------------------------------------------------- objectives in 5 and 3 years (owner, 2026-12-08, part 13) */
+export async function addObjective(input: unknown) {
+  const u = await ready();
+  const v = validateObjective(input);
+  if (!v.ok) return { ok: false as const, error: v.message, field: v.field };
+  const r = await objectives.addObjective(db(), u.userId, v.objective);
+  if (r.ok) revalidatePath("/metas");
+  return r;
+}
+
+export async function markObjective(id: unknown, done: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof id !== "string" || !UUID.test(id)) return { error: "Objetivo inválido." };
+  if (!(await objectives.setObjectiveDone(db(), u.userId, id, done === true))) return { error: "Objetivo não encontrado." };
+  revalidatePath("/metas");
+  return undefined;
+}
+
+export async function removeObjective(id: unknown): Promise<Result> {
+  const u = await ready();
+  if (typeof id !== "string" || !UUID.test(id)) return { error: "Objetivo inválido." };
+  if (!(await objectives.archiveObjective(db(), u.userId, id))) return { error: "Objetivo não encontrado." };
+  revalidatePath("/metas");
   return undefined;
 }

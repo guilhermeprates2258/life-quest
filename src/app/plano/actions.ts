@@ -10,6 +10,7 @@ import { settleGoal, settleMonth } from "@/db/ladder-repo";
 import { microByKey } from "@/domain/taxonomy";
 import { diagnose, isObstacle, isPenaltyKind, reviewTarget } from "@/domain/review";
 import { checkWeek, isTimeZone, localDay, newGoalRoom, validateActivity, validateFocusGuard, validateGoal, validateRoutine, validateVision, weekSlots } from "@/domain/plan";
+import { tidy } from "@/domain/text";
 
 /** `xp`: progress rewards just earned (goal ladder), for the screen to tell. */
 type Result = { error?: string; field?: string; xp?: number } | undefined;
@@ -120,7 +121,7 @@ export async function confirmWeek(): Promise<Result> {
   const parked = new Set(s.goals.filter((g) => g.parkedAt).map((g) => g.id));
   const acts = s.activities.filter((a) => !(a.goalId && parked.has(a.goalId))).map((a) => ({ ...a, goalId: a.goalId, period: a.period as "manha" | "tarde" | "noite" | "qualquer", difficulty: a.difficulty as "leve" | "moderada" | "exigente", anchor: a.anchor ?? "", minimumVersion: a.minimumVersion ?? "" }));
   const week = checkWeek(acts, s.routine, s.guard);
-  if (!week.ok) return { error: week.guards.some((g) => !g.protected) ? "Cada área de guarda precisa de pelo menos uma atividade." : "Algumas atividades não cabem. Ajuste duração, período ou dias." };
+  if (!week.ok) return { error: week.guards.some((g) => !g.protected) ? "Cada área de guarda precisa de pelo menos uma atividade." : "Algumas atividades não têm horário livre. Ajuste duração, período ou dias." };
   const now = new Date();
   const { date } = localDay(now, s.timezone);
   try {
@@ -173,7 +174,7 @@ export async function submitCheckin(entries: unknown, reflection: unknown) {
     }
   }
   if (skipped) await plan.carryOver(db(), u.userId);
-  const text = String(reflection ?? "").replace(/\s+/g, " ").trim();
+  const text = tidy(String(reflection ?? ""), "frase");
   if (text.length >= 2) await plan.saveReflection(db(), u.userId, localDay(new Date(), s.timezone).date, text.slice(0, 280));
   revalidatePath("/hoje");
   revalidatePath("/semana");
@@ -196,7 +197,7 @@ export async function saveReview(input: unknown): Promise<{ error?: string; caus
     if (want === null || !Number.isInteger(want) || want < 0 || want > 10 || ifEasy === null || !obstacle) return { error: "Responda as três perguntas." };
     cause = typeof d.cause === "number" && d.cause >= 1 && d.cause <= 8 ? d.cause : diagnose({ want, ifEasy, obstacle, selfConcordance: goal.selfConcordance });
   }
-  const note = String(d.note ?? "").replace(/\s+/g, " ").trim().slice(0, 280) || null;
+  const note = tidy(String(d.note ?? ""), "frase").slice(0, 280) || null;
   await plan.saveWeeklyReview(db(), u.userId, { weekStart: w.weekStart, planned: w.planned, done: w.done, goalId: goal?.id ?? null, want: goal ? want : null, ifEasy: goal ? ifEasy : null, obstacle: goal ? obstacle : null, cause, agreed: goal ? d.agreed !== false : null, note });
   revalidatePath("/semana");
   return cause ? { cause } : {};
@@ -204,7 +205,7 @@ export async function saveReview(input: unknown): Promise<{ error?: string; caus
 
 export async function saveReflection(text: unknown): Promise<Result> {
   const u = await ready();
-  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  const t = tidy(String(text ?? ""), "frase");
   if (t.length < 2 || t.length > 280) return { error: "Uma frase, até 280 caracteres." };
   const s = await plan.planSnapshot(db(), u.userId);
   await plan.saveReflection(db(), u.userId, localDay(new Date(), s.timezone).date, t);
@@ -220,7 +221,7 @@ export async function measureGoal(goalId: unknown, value: unknown, note?: unknow
   if (typeof goalId !== "string" || !UUID.test(goalId)) return { error: "Meta inválida." };
   const v = NUM(value);
   if (!Number.isFinite(v) || Math.abs(v) > 1e9) return { error: "Use um número.", field: "value" };
-  const n = typeof note === "string" && note.trim() ? note.trim().slice(0, 280) : null;
+  const n = typeof note === "string" && note.trim() ? tidy(note, "frase").slice(0, 280) : null;
   const s = await plan.planSnapshot(db(), u.userId);
   const today = localDay(new Date(), s.timezone).date;
   const ok = await plan.addMeasurement(db(), u.userId, goalId, v, today, n);
@@ -261,7 +262,7 @@ export async function saveMonthly(input: unknown): Promise<Result> {
   /* a milestone whose quarter has not started stays as it was (it cannot be ticked early) */
   for (const m of milestones as { goalId: string; done: unknown[] }[]) for (let k = 0; k < 4; k++) await plan.setMilestone(db(), u.userId, m.goalId, k, m.done[k] === true, date);
   for (const d of decisions as { goalId: string; decision: plan.Decision; route?: unknown }[]) await plan.decideGoal(db(), u.userId, d.goalId, d.decision, date, typeof d.route === "string" ? d.route.slice(0, 20) : null);
-  const note = typeof i.note === "string" && i.note.trim() ? i.note.trim().slice(0, 280) : null;
+  const note = typeof i.note === "string" && i.note.trim() ? tidy(i.note, "frase").slice(0, 280) : null;
   await plan.saveMonthlyReview(db(), u.userId, date.slice(0, 8) + "01", recognition, note);
   if (clarity !== null) await plan.savePulse(db(), u.userId, "mensal", clarity);
   /* the wheel, re-scored for the focus areas: a new complete assessment, so the history shows the change */
