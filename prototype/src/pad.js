@@ -99,7 +99,7 @@ function padSet(on) {
     if (SCENE === 'city') { META.loadArrive = { intro: false, title: true, portal: true }; setScene('forest'); }
     else if (SCENE === 'smithy') setScene('forest');
     A.manual = false; followBtn();
-    G.onToast && G.onToast('Controle manual: arraste a alavanca para andar e toque em Ação perto de alguém.');
+    G.onToast && G.onToast('Controle manual: arraste a alavanca para andar e toque na espada perto de alguém. Para voltar, toque em Sair.');
   } else {
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
     try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (e) { /* não suportado */ }
@@ -116,10 +116,11 @@ function padBoot() {
   base.addEventListener('pointerup', end); base.addEventListener('pointercancel', end);
   $('padA').addEventListener('click', padAction);
   $('landBtn').addEventListener('click', () => padSet(!PAD.on));
+  $('padX').addEventListener('click', () => padSet(false));
   /* the button shows only once the world is ready: before that a tap would do nothing */
   $('landBtn').hidden = false;
   const KEYS = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
-  document.addEventListener('keydown', e => { if (!PAD.on || e.target.closest('input, textarea')) return; if (KEYS[e.code]) { PAD.keys.add(KEYS[e.code]); e.preventDefault(); } else if (e.code === 'Space' || e.code === 'KeyE') { e.preventDefault(); padAction(); } });
+  document.addEventListener('keydown', e => { if (!PAD.on || e.target.closest('input, textarea')) return; if (e.code === 'Escape') { padSet(false); e.preventDefault(); return; } if (KEYS[e.code]) { PAD.keys.add(KEYS[e.code]); e.preventDefault(); } else if (e.code === 'Space' || e.code === 'KeyE') { e.preventDefault(); padAction(); } });
   document.addEventListener('keyup', e => { if (KEYS[e.code]) PAD.keys.delete(KEYS[e.code]); });
   /* leaving full screen (the phone's back gesture) keeps the control on; "Sair do controle" turns it off */
   document.addEventListener('fullscreenchange', () => { setTimeout(resize, 60); setTimeout(resize, 400); });

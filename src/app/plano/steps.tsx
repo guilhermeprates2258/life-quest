@@ -420,7 +420,7 @@ export function GoalStep({ microKey, position, total, routine, guardCount, exist
               <p className="sub">Um número que você consegue checar todo mês. É ele que diz se você está na rota.</p>
               <div className="grid2">
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span className="label">O que medir</span><input type="text" maxLength={60} value={g.indicator} onChange={(e) => set({ indicator: e.target.value })} aria-invalid={bad("indicator")} placeholder={GOAL_EXAMPLES[m.axis][0]!.indicator} /></label>
-                <label className="field"><span className="label">Unidade</span><input type="text" maxLength={20} value={g.unit} onChange={(e) => set({ unit: e.target.value })} aria-invalid={bad("unit")} placeholder={GOAL_EXAMPLES[m.axis][0]!.unit} /></label>
+                <label className="field"><span className="label">Unidade</span><input type="text" maxLength={20} value={g.unit} data-keep="" autoCapitalize="none" onChange={(e) => set({ unit: e.target.value })} aria-invalid={bad("unit")} placeholder={GOAL_EXAMPLES[m.axis][0]!.unit} /></label>
                 <span />
                 <label className="field"><span className="label">Hoje</span><input type="text" inputMode="decimal" value={g.baseline} onChange={(e) => set({ baseline: e.target.value })} aria-invalid={bad("baseline")} placeholder={GOAL_EXAMPLES[m.axis][0]!.baseline} /></label>
                 <label className="field"><span className="label">Em 1 ano</span><input type="text" inputMode="decimal" value={g.target} onChange={(e) => set({ target: e.target.value })} aria-invalid={bad("target")} placeholder={GOAL_EXAMPLES[m.axis][0]!.target} /></label>
