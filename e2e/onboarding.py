@@ -280,7 +280,7 @@ async def main():
         await confirm.click(); await pg.wait_for_url("**/hoje"); await pg.wait_for_selector("text=Nível")
         await shot("21-hoje")
         check("today opens with a short encouragement and the hero frame (level, XP and life bars)", len(await pg.inner_text("h1.cheer")) < 70 and await pg.locator(".hframe .hbar").count() == 2)
-        check("Hoje shows each goal's step for today and its week goal", await pg.locator("ul.goal-today li").count() >= 1 and await pg.locator("ul.goal-today >> text=Semana").count() >= 1)
+        check("Hoje shows each goal's step for today and its week goal", await pg.locator("section.goal-group:not(.care) li").count() >= 1 and await pg.locator("section.goal-group .gg-head >> text=Semana").count() >= 1)
         check("water is a daily action for everyone, checked right on Hoje", await pg.locator(".habits li:has-text('Beber água') button.tick").count() == 1)
         await pg.click(".habits li:has-text('Beber água') button.tick"); await pg.wait_for_selector(".habits li[data-done]:has-text('Beber água')")
         rows = pg.locator("li.act")
