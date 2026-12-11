@@ -1,10 +1,15 @@
 # Life Quest
 
-**An AI-guided life-planning app where a pixel-art character only moves forward when your real life does.**
+**A life-planning app where a pixel-art hero only moves forward when your real life does.**
 
 Senior project for **CSE 499** at **Brigham Young University–Idaho**.
 
-> **Status:** Prototype stage. The interactive prototype (onboarding, hero creator, Balance Wheel, two game scenarios) is in [`prototype/`](prototype/); the production app will be built during the semester.
+| | |
+|---|---|
+| **Live app** | **https://life-quest-peach-three.vercel.app** (install it on a phone: Safari → Share → *Add to Home Screen*; Chrome → *Install app*) |
+| **Test account** | The credentials are in the Project Submission Worksheet. You can also create your own account on the sign-up page, at no cost. |
+| **Language** | The interface is in Brazilian Portuguese; the demo account's data is in English. |
+| **Status** | Core loop complete, deployed and tested in CI. |
 
 ---
 
@@ -14,7 +19,7 @@ Most productivity apps answer small questions: *what is on my to-do list, did I 
 
 > **Where am I going, and what should I do today to get there?**
 
-Life Quest is for people who feel lost or stuck. Some don't know which direction to take; others know, but can't turn it into a routine that fits their actual life. It also tackles a quieter problem: people can be improving without *feeling* it. "You completed 72 tasks" doesn't feel like a journey. "The fog lifted and you reached the fourth checkpoint" does.
+Life Quest is for people who feel lost or stuck. Some don't know which direction to take; others know, but can't turn it into a routine that fits their actual life. It also tackles a quieter problem: people can improve without *feeling* it. A hero that survives the week because you kept your plan makes progress visible.
 
 ## How it works
 
@@ -23,99 +28,138 @@ Life Quest follows one causal chain, and it never runs backwards:
 ```mermaid
 flowchart LR
     A[Real life] --> B[Balance Wheel]
-    B --> C[Life Vision]
-    C --> D[Goals<br/>10 · 5 · 3 · 1 years]
-    D --> E[Weekly activities]
-    E --> F[XP & levels]
-    F --> G[Character & worlds]
+    B --> C[Discovery]
+    C --> D[Life Vision]
+    D --> E[Goals<br/>5 · 3 · 1 years]
+    E --> F[Week and today]
+    F --> G[XP, level and hero]
+    G --> H[World]
 ```
 
-**The game never moves unless life moves.**
-
-| Step | What the user does | What they get |
-|---|---|---|
-| 1. Character | Customizes a pixel-art avatar | Their stand-in for the journey |
-| 2. Balance Wheel | Rates 24 areas of life from 0 to 10 | An honest snapshot in two minutes |
-| 3. Real routine | Enters sleep, work, study, commute, caregiving, stress | Real available time, calculated |
-| 4. Discovery | Answers seven questions anchored on their own scores | Insights backed by their own words |
-| 5. Focus & guard line | Picks up to 3 focus areas and up to 3 areas they won't sacrifice | Priorities with boundaries |
-| 6. Life Vision | Reviews a narrative built from their answers | A direction, in their language |
-| 7. Goals with a price | Accepts or rejects the cost of each goal | Goals they have consciously signed |
-| 8. Weekly plan | Receives activities placed in free time slots | A plan that fits, with no overlaps |
-
-## Core principles
-
-- **The AI proposes, the code decides.** Time capacity, XP, levels, world unlocks and overlap checks are pure, unit-tested functions. None of those values come from model output, so the app can't hand out fake progress or build an impossible schedule.
-- **No insight without evidence.** Every signal the AI extracts must carry a literal quote from the user (15 words max), or it is discarded before it is saved.
-- **Every goal has a price.** Each 1-year goal states which areas of life it puts pressure on and what the user would give up. No plan is generated until the user accepts the price or asks for another route.
-- **The guard line is protected.** The planner must include an activity for each area the user refuses to sacrifice, and the code verifies it.
-- **Stagnation is a mirror, not a punishment.** After days without action, the character sits down and the world fades to gray. Nothing is ever lost.
-- **Personal development, not therapy.** Life Quest doesn't diagnose. When a conversation enters clinical territory, it points people to professional help.
+**The rule: the app proposes, the code decides, the database enforces.** Free time, XP, levels and overlaps are computed by tested code, and the database refuses what must never happen (overlapping activities, edited XP, another person's data).
 
 ## Features
 
-- **Balance Wheel** — four axes (Health, Relationships, Personal Growth, Professional Growth), eleven dimensions, 24 areas, rated by tapping an interactive wheel.
-- **Seven-question AI discovery** — visible progress counter, at most one follow-up per step, hard cap of 11 turns.
-- **Life Vision** — a short narrative plus one sentence per axis, written in the second person from the user's own words.
-- **Chained goals** — 10 → 5 → 3 → 1 years, each with milestones, a definition of done and a declared cost.
-- **Realistic weekly planner** — only half of free time is ever allocated, scaled down by stress level; activities that don't fit go back to the user as a decision instead of being squeezed in.
-- **Pixel-art game layer** — customizable chibi character and top-down worlds drawn entirely in code with Canvas 2D; gear unlocks with levels; fog recedes as real progress happens.
-- **Fair progression** — XP only from activities tied to a goal, daily cap, diminishing returns; worlds unlock only with level **and** real-life milestones.
+| Area | What the person can do |
+|---|---|
+| **Account** | Create an account, sign in and out, export all data (JSON) and delete the account |
+| **First access** | Profile (name and age), guided Life Vision, hero creator (model, hair, beard, skin, eyes, signature colour) |
+| **Balance Wheel** | Rate 24 areas of life (4 axes, 11 dimensions) by tap or keyboard, with autosave |
+| **Discovery** | Questions built from the person's own scores; every insight must quote her own words (≤ 15 words); crisis language pauses the questions and shows help lines |
+| **Life Vision** | Five short steps ending in a one-sentence declaration; versions are kept |
+| **Focus and guard line** | Up to 3 areas to focus on and up to 3 areas never to sacrifice |
+| **Goals** | 5-, 3- and 1-year horizons; each 1-year goal has an indicator or 4 quarterly milestones, a declared price and an if-then plan; the year is split into semester, quarters and months |
+| **Week** | Activities placed only in real free time (at most 50% of it, scaled by stress), never overlapping; every guard area protected |
+| **Today** | Daily actions, micro-goals and tasks; check-in with *done / 2-minute version / not today* |
+| **Reviews** | Weekly review with a visible hypothesis the person confirms; monthly analysis that ends in a decision per goal (keep / adjust / park) |
+| **Goal ladder** | XP for the week, month, quarter and year goals, paid once per period; forgiving returns after an absence |
+| **World** | Portrait isometric game: the hero arrives through a portal, the kingdom has a port, forge, shops, farms, goblin villages and an Arcane Academy; the weekly defence uses the person's real week |
+| **Installable app** | PWA: portrait, full screen, offline page, optional notifications |
+
+The Discovery can use the Anthropic Claude API, but it is **turned off by design** in the deployed app: without `ANTHROPIC_API_KEY` the questions follow the app's own rules, and nothing the person writes leaves the app.
 
 ## Tech stack
 
-| Layer | Choice | Why |
+| Layer | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router) + React 19 + TypeScript (strict) |
+| Database | PostgreSQL 16+ (`btree_gist`, `citext`), GiST exclusion constraint for overlaps, append-only XP ledger trigger |
+| ORM / migrations | Drizzle ORM; SQL migrations in `drizzle/` |
+| Validation | Zod, one contract shared by AI output, server actions and the database |
+| Auth | Own email + password auth: scrypt hashes, opaque session tokens stored as SHA-256, database-backed rate limits |
+| Security | Content-Security-Policy with nonces, HSTS, COOP, self-hosted fonts (no third-party requests) |
+| Game | Canvas 2D isometric renderer (`prototype/`), bundled at build time and served at `/jogo` |
+| Tests | Vitest (domain, AI contract, auth, database), Playwright end-to-end and persona walks with axe-core accessibility checks |
+| CI / hosting | GitHub Actions; Vercel (Hobby) + Neon (Free) |
+
+## Run it locally
+
+**Requirements:** Node.js 22, PostgreSQL 16 or newer, Python 3.12 (only for the end-to-end walks).
+
+```bash
+git clone https://github.com/guilhermeprates2258/life-quest.git
+cd life-quest
+npm ci
+
+# 1. Create a database
+createdb lifequest
+
+# 2. Environment (.env.local)
+cat > .env.local <<'EOF'
+DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/lifequest
+LQ_INSECURE_COOKIE=1        # only for local http; never in production
+EOF
+
+# 3. Apply the migrations
+DATABASE_URL=postgres://USER:PASSWORD@localhost:5432/lifequest npm run db:migrate
+
+# 4. Build the game bundle and start the app
+npm run build:game
+npm run dev                 # http://localhost:3000
+```
+
+Open http://localhost:3000, create an account and follow the first access.
+
+### Environment variables
+
+| Variable | Required | Purpose |
 |---|---|---|
-| Framework | Next.js + TypeScript (React) | UI and server in one codebase |
-| Database | PostgreSQL | A GiST exclusion constraint makes overlapping activities impossible to save |
-| ORM | Drizzle | Typed queries and migrations that can express that constraint |
-| Validation | Zod | One schema contract shared by AI output, database and UI |
-| AI | Anthropic Claude API | Five agents (Discovery, Vision Builder, Goals, Planner, Reviewer) with structured JSON output, called through a server-side proxy |
-| Graphics | HTML5 Canvas 2D | All pixel art drawn in code: no game engine, no external assets |
-| Auth | Auth.js | Accounts and sessions |
-| Testing | Vitest | Unit tests for the deterministic engines |
-| Hosting | Vercel + managed Postgres (Neon or Supabase) | Simple deploys for a student team |
+| `DATABASE_URL` | yes | PostgreSQL connection (on Neon: the *pooled* string) |
+| `DATABASE_URL_UNPOOLED` | on Vercel | Direct connection used by the migrations |
+| `LQ_INSECURE_COOKIE` | local only | Allows the session cookie over plain http |
+| `CRON_SECRET` | optional | Protects the daily notification cron (`/api/cron/notificar`) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | optional | Turns on the AI Discovery; left unset in production |
 
-## Semester scope
+Web Push keys are generated on first use and stored in the database; nothing needs to be pasted.
 
-**Must ship (MVP)**
+### Scripts
 
-- [ ] Accounts and persistent storage
-- [ ] Full flow from Balance Wheel to weekly plan
-- [ ] Daily loop with XP, levels and one complete world
-- [ ] Stagnation states
-- [ ] Usability test with 3–5 real users
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` | Builds the game bundle and the app |
+| `npm start` | Runs the production build |
+| `npm run db:migrate` | Applies the SQL migrations |
+| `npm test` | All Vitest tests (database tests need `TEST_DATABASE_URL`) |
+| `npm run typecheck` / `npm run lint` | TypeScript and ESLint |
+| `python e2e/onboarding.py e2e/out` | End-to-end walk on a phone viewport (app running on port 3000) |
+| `python e2e/personas.py` | Persona walks |
 
-**Stretch goals**
+## Deploy
 
-- [ ] Five worlds with unique maps
-- [ ] Badges
-- [ ] Routines that vary by weekday
-- [ ] Weekly AI review
-- [ ] Installable mobile version (PWA)
+The live app runs on **Vercel (Hobby) + Neon (Free)** at no cost. Build command: `npm run vercel-build` (migrations, game bundle, app). Every push to `main` is published automatically. Step-by-step guide (Portuguese): [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Project structure
 
 ```
-docs/        Project proposal and design documentation
-prototype/   Interactive browser prototype: onboarding, hero, Zombie City and the Ruins
+src/
+  app/        Pages and server actions (onboarding /jornada, plan /plano, tabs Hoje, Semana, Metas, Mundo, Eu)
+  domain/     Pure business rules with unit tests (capacity, plan, cascade, ladder, review, safety, wheel…)
+  db/         Schema, repositories (every query scoped to the signed-in user) and database tests
+  ai/         Discovery agent contract (Zod) and rules fallback
+  auth/       Password hashing, sessions, rate limits
+  security/   Content-Security-Policy
+  server/     Web Push
+drizzle/      SQL migrations
+prototype/    Game source (isometric world) and the original interactive prototype
+e2e/          Playwright walks (onboarding, personas)
+docs/         Deploy guide, progress log, methodology and product documents
 ```
 
-The production application code will be added once the Next.js project is scaffolded.
+Key documents: [`docs/product/FINAL-REPORT.md`](docs/product/FINAL-REPORT.md) (architecture and quality report), [`docs/product/DECISIONS.md`](docs/product/DECISIONS.md) (product decisions and their evidence), [`docs/product/UX-RESEARCH.md`](docs/product/UX-RESEARCH.md), [`docs/methodology/`](docs/methodology/), [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-## Getting started
+## Known limits
 
-To run the prototype, see [`prototype/README.md`](prototype/README.md). Setup instructions for the production app will be added with its first commit.
+- The pilot with real users waits on a privacy review (LGPD, users aged 13–17), a professional review of the crisis protocol and an ethics check with BYU-Idaho.
+- Publishing to the App Store or Google Play is possible with Capacitor but not done (store fees).
 
 ## Team
 
 | Name | Role |
 |---|---|
-| Guilherme Prates | Team lead and developer — full-stack implementation, AI integration, game layer |
-| Christian Andre Martinez | Reviewer and evaluator — reviews features, mechanics and design against the project goals |
+| Guilherme Prates Batista | Team lead and developer: full-stack implementation, methodology, game layer |
+| Christian Andre Martinez | Reviewer and evaluator: reviews features, mechanics and design against the project goals |
 
-**Weekly meeting:** Wednesdays, 9 PM Brasília time (UTC−3) · 5 PM MST · 7 PM EST
+## License and art
 
-## License
-
-This repository does not include an open-source license yet. All rights reserved.
+Code: all rights reserved. Pixel art comes from licensed asset packs, used for this non-commercial academic project; it may not be reused outside it.
